@@ -1,0 +1,14 @@
+# Every model a task can use, by name. The provider says how to reach it
+# (runner/src/runner/models.py): changing where a model runs is a change here, never in a task.
+
+# Claude on Amazon Bedrock, through the US cross-region inference profile. Uses the AWS
+# credentials of whoever runs the task; no key.
+claude:
+  provider: bedrock
+  model_id: us.anthropic.claude-opus-5-5
+
+# An open model on your own machine, served by Ollama (`ollama serve`, `ollama pull qwen3:8b`).
+laptop:
+  provider: openai-compatible
+  base_url: http://localhost:11434/v1
+  model_id: qwen3:8b

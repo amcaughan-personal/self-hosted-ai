@@ -1,0 +1,6 @@
+# The smallest useful check of a model: can it call a tool to change something?
+description: Write a one-line file to the workspace.
+tools: [write_file]
+prompt: |
+  Write a file called hi.txt containing "hi".
+  Then reply with one line saying whether it worked.

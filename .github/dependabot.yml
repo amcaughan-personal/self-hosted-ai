@@ -24,3 +24,9 @@ updates:
       default-days: 7
       # The org's own base image is already reviewed; take new digests right away.
       exclude: ["ghcr.io/amcaughan-personal/*"]
+  - package-ecosystem: uv
+    multi-ecosystem-group: dependencies
+    patterns: ["*"]
+    directory: /runner
+    cooldown:
+      default-days: 7
