@@ -1,0 +1,26 @@
+# One update PR a week, only for versions published at least 7 days ago (a new release has
+# time to be pulled or flagged before it lands here). Security fixes skip the wait.
+version: 2
+multi-ecosystem-groups:
+  # One PR a week with every update in this repo, whatever the ecosystem.
+  dependencies:
+    schedule:
+      interval: weekly
+      day: monday
+updates:
+  - package-ecosystem: github-actions
+    multi-ecosystem-group: dependencies
+    patterns: ["*"]
+    directory: /
+    cooldown:
+      default-days: 7
+      # Our own shared workflows are already reviewed; take new versions right away.
+      exclude: ["amcaughan-personal/*"]
+  - package-ecosystem: docker
+    multi-ecosystem-group: dependencies
+    patterns: ["*"]
+    directory: /.devcontainer
+    cooldown:
+      default-days: 7
+      # The org's own base image is already reviewed; take new digests right away.
+      exclude: ["ghcr.io/amcaughan-personal/*"]
