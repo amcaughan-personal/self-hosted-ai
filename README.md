@@ -1,212 +1,122 @@
 # self-hosted-ai
 
-A small platform for AI pipelines: chains of steps where some steps are models (an LLM, an
-agent with tools, text-to-speech, image generation) and others are plain code. Each pipeline is
-one YAML file. Each model is a name, and one line in `models.yaml` says where it runs: Bedrock,
-another company's API, or an open-weight model on a GPU that exists only for the steps that use
-it.
+A small platform for AI tasks that run on whatever model fits: Claude on Bedrock, another
+company's API, or an open-weight model on a GPU that exists only while it's needed. Where a
+model runs is one entry in `models.yaml`; a task never changes when its model moves.
 
-It's a tenant of [eks-platform](https://github.com/amcaughan-personal/eks-platform) and runs
-whenever the cluster does. Nothing in it is always on: GPU nodes come up for a step and go away
-after it, and a run's results land in S3.
+It's built from the bottom up. Today it runs one **task** (a prompt, the tools the model may
+use, and a workspace to use them in) with one model. Next it runs tasks on the
+[eks-platform](https://github.com/amcaughan-personal/eks-platform) cluster, then on self-hosted
+models, and only then chains tasks into pipelines. The first pipeline will turn a court opinion
+into a podcast.
 
-The first pipeline turns a court opinion into a podcast: an open LLM splits the opinion by
-author (majority, concurrences, dissents), a model writes a script for each part, a
-text-to-speech model voices it, and the parts are mixed into an MP3.
-
-Nothing here is built yet; the [roadmap](#roadmap) says in what order it will be.
-
-## A pipeline
+## A task
 
 ```yaml
-# pipelines/opinion-podcast/pipeline.yaml
-inputs:
-  opinion: s3://<bucket>/inbox/<docket>.pdf
-
-steps:
-  extract:                            # plain code
-    kind: container
-    run: pdftotext {{ inputs.opinion }} opinion.txt
-    output: { file: opinion.txt }
-
-  split:                              # one LLM call with a structured answer
-    kind: llm
-    model: open-llm                   # a name from models.yaml
-    needs: [extract]
-    input: { file: opinion.txt }
-    prompt: prompts/split.md
-    output: { file: sections.json, schema: schemas/sections.json }
-
-  script:                             # an agent, once per section, in parallel
-    kind: agent
-    model: writer
-    needs: [split]
-    for_each: steps.split.output
-    role: reader                      # the IAM role its tools act with
-    tools: [read_file, list_files]
-    prompt: prompts/script.md
-    output: { file: "scripts/{{ item.index }}.md" }
-
-  voice:
-    kind: tts
-    model: narrator
-    needs: [script]
-    for_each: steps.split.output
-    input: { file: "scripts/{{ item.index }}.md" }
-    output: { file: "audio/{{ item.index }}.wav" }
-
-  mix:
-    kind: container
-    needs: [voice]
-    run: python mix.py audio/ episode.mp3       # ffmpeg
-    output: { file: episode.mp3 }
+# tasks/hello/task.yaml
+description: Write a one-line file to the workspace.
+tools: [write_file]
+prompt: |
+  Write a file called hi.txt containing "hi".
+  Then reply with one line saying whether it worked.
 ```
 
-A pipeline is a folder: `pipeline.yaml` plus its `prompts/`, `schemas/` and the code its
-container steps run. Steps share a run folder, `s3://<bucket>/runs/<pipeline>/<run-id>/`: each
-step reads earlier steps' outputs from it and writes its own there. A step whose output is a
-JSON list can fan out the steps after it, one per item.
+From the repo root, with an AWS session (`AWS_REGION=us-east-2`) for Bedrock and S3:
 
-| Step kind | Does |
-|---|---|
-| `llm` | One model call; with `schema`, the answer must be JSON that matches it |
-| `agent` | A model calling tools in a loop until its output matches the schema |
-| `tts` / `stt` | Text to speech / speech to text |
-| `image` | Image generation |
-| `container` | Any code: an API call, ffmpeg, a script. The runner image, or another |
+```bash
+alias run-task='uv run --project runner run-task'
+run-task tasks/hello --model claude --workspace s3://<bucket>/hello   # Claude on Bedrock
+run-task tasks/hello --model laptop --workspace ./work/hello          # Ollama on your machine
+```
+
+The runner ([Strands Agents](https://github.com/strands-agents/sdk-python)) sends the prompt to
+the model, runs the tool calls the model asks for, and repeats until the model is done. The
+model's text and tool calls stream to the terminal, then a summary: tokens and tool calls.
+`{name}` in a prompt is filled with `--var name=value`.
 
 ## Models
 
 ```yaml
 # models.yaml
-open-llm:
-  type: chat
-  self_hosted:
-    image: vllm/vllm-openai
-    weights: s3://<bucket>/weights/<model>
-    gpu: 1x L40S
-    args: [--enable-auto-tool-choice, --tool-call-parser, hermes]
+claude:
+  provider: bedrock
+  model_id: us.anthropic.claude-opus-5-5
 
-writer:
-  type: chat
-  bedrock: { model: <model id> }
-
-narrator:
-  type: speech
-  self_hosted:
-    image: <Kokoro-FastAPI image>
-    gpu: 1x L4
+laptop:
+  provider: openai-compatible
+  base_url: http://localhost:11434/v1
+  model_id: qwen3:8b
 ```
 
-Every model is reached through one gateway, the [LiteLLM](https://github.com/BerriAI/litellm)
-proxy, which speaks the OpenAI API (`/v1/chat/completions`, `/v1/audio/speech`,
-`/v1/audio/transcriptions`, `/v1/images/generations`) whatever is behind it. So moving a model
-between Bedrock, another provider and a GPU of our own changes `models.yaml` and nothing else.
-The gateway also records each call's tokens and cost, tagged with the run.
+| Provider | Reaches | Credentials |
+|---|---|---|
+| `bedrock` | Any model on Amazon Bedrock | The AWS session (on the cluster: the pod's role) |
+| `openai-compatible` | Any server speaking the OpenAI chat API: OpenAI, Ollama, vLLM, most hosts | `api_key_env` names the variable holding the key; servers of our own need none |
 
-Self-hosted models run behind servers that speak that API too: vLLM for LLMs, Kokoro-FastAPI
-for speech. Where no standard server exists (image generation), this repo has a small one of
-its own in `model-servers/`.
+The same task runs unchanged on either. What can differ is the result: open models are less
+dependable at calling tools, and comparing them is part of the point.
 
-## How a run works
+## Tools and safety
 
-1. `argo submit --from workflowtemplate/opinion-podcast -p opinion=s3://...` (or a schedule).
-2. Before the first step that uses a self-hosted model, the run starts that model's server.
-   Karpenter adds a GPU node for it, and the weights stream in from S3.
-3. Each step runs as its own pod on a CPU spot node. Agent steps send the conversation to the
-   gateway, and run the tools the model asks for inside their own pod.
-4. After the last step that uses a model, its server is deleted and its GPU node goes away.
-   A failed or stopped run deletes them too.
-5. The run folder in S3 holds every output and each agent's full transcript.
+A task gets only the tools it lists, from a short list kept in this repo:
 
-A GPU is only up while its model is in use, so every run pays its cold start (a new node, the
-server image, the weights) instead of paying for an idle GPU. Runs are occasional, so that's
-the right trade.
-
-### Permissions
-
-A model server has no AWS permissions: it only turns input into output. A step's `role` goes to
-its pod, where its tools run, so a model can only act through the tools its step lists, with
-that step's role. Every role can write its own run folder; beyond that, a role has only what
-its tools need. An agent reading untrusted text (a repo, a web page) can be steered by it, and
-this bounds what that can do.
-
-## How it fits the platform
-
-| | Where |
+| Tool | Does |
 |---|---|
-| Running pipelines | Argo Workflows, a platform add-on. Each pipeline becomes a WorkflowTemplate in `k8s/`, generated from `pipelines/`; CI checks the generated files are current |
-| Gateway | LiteLLM in this namespace, deployed by Argo CD from `k8s/`; its database on the platform's CloudNativePG |
-| GPU nodes | A Karpenter GPU node pool in eks-platform: spot `g6`/`g6e`, tainted so only model servers land on them, with a hard limit of 1–2 GPUs |
-| API keys | In AWS Secrets Manager, synced into the namespace by External Secrets, a platform add-on. Bedrock needs none: it uses the pod's role |
-| AWS access | Pod Identity: roles named `self-hosted-ai-pod-*`, with this repo's permissions boundary |
-| Budget | The tenant's quota, GPUs included, in eks-platform's `gitops/tenants/self-hosted-ai/` |
-| Cleanup | cluster-down's existing sweep: GPU nodes are Karpenter's, so nothing new can be left behind |
+| `list_files` | Lists the workspace |
+| `read_file` | Reads a text file from the workspace |
+| `write_file` | Creates or replaces a text file in the workspace |
+
+The workspace is one S3 prefix or one local folder. The model never sees anything outside it,
+and what it sends the tools is data, never code: a path and some text, passed to S3's API or
+Python's file functions as values. Nothing is built into a command or a shell line, so there is
+nothing to inject into. The tools refuse paths that leave the workspace (absolute paths, `..`,
+symlinks pointing out) and reads or writes over 1 MB.
+
+Text the model reads (a document, a web page) can try to steer it; the tool list is what limits
+what that can achieve. The AWS credentials a task runs with set the outer limit: on the cluster,
+a role that may only read and write its own prefix.
+
+A general tool (a shell, Python, any AWS API) is added only when a task needs it, on purpose,
+with its own limits; none is picked up by name from a library.
 
 ## Layout
 
 ```
-pipelines/<name>/   pipeline.yaml, prompts/, schemas/, the code its container steps run
-models.yaml         every model: its type and where it runs
-runner/             one image for llm, agent, tts, stt and image steps, and the agents' tools
-model-servers/      images for models with no standard server
-k8s/                what Argo CD deploys: the gateway, its Postgres, the WorkflowTemplates
-infra/              Terragrunt: the bucket, the pod roles
+runner/        the runner: a Python package (Strands), its tests, and later its image.
+               Never names a specific task or model
+models.yaml    every model a task can use, and where it runs
+tasks/<name>/  task.yaml: one task's prompt and tools
 ```
-
-## Why these pieces
-
-- **Argo Workflows** runs each step as a pod with retries, fans out over lists, and runs exit
-  steps on failure, which is what deletes model servers. Workflows are Kubernetes resources, so
-  losing them with the cluster loses only history; outputs are in S3.
-- **A gateway** keeps provider choice out of pipelines and gives one place for keys and cost.
-- **Karpenter** already adds spot GPU nodes on demand and removes them when empty, so no
-  separate GPU launcher is needed. If spot GPUs in one region prove too scarce, a launcher that
-  finds them elsewhere (such as SkyPilot) could become one more backend in `models.yaml`.
 
 ## Roadmap
 
-Each milestone is small and ends with something verified. Some are pull requests to
-eks-platform (marked *platform*). API providers come first, so the platform works end to end
-before it needs a GPU.
+Each step is small and ends with something verified. Some are pull requests to eks-platform
+(marked *platform*).
 
-0. **Prerequisites.** Bedrock model access. GPU quota for spot and on-demand G instances in
-   us-east-2 (requested). An AWS budget alarm for model and GPU spend.
+1. **A task on Bedrock.** Done with a local workspace (on Amazon Nova, while Claude access is
+   pending). Next: Claude model access on Bedrock, and an S3 workspace.
 
-1. **Onboard the tenant** (*platform*): `gitops/tenants/self-hosted-ai/`. Then this repo's AWS
-   stack: the bucket (inputs, runs, weights) and a first pod role.
+2. **The same task on an open model on your machine** (Ollama). Find out how well small open
+   models call tools.
 
-2. **Argo Workflows** (*platform*). Verified with a hand-written workflow that writes a file to
-   a run folder in S3.
+3. **Tasks on the cluster.** The runner as an image, run as a Kubernetes Job. The tenant
+   (*platform*), the bucket, and a pod role that may only use its workspace prefix.
 
-3. **The gateway** with Bedrock and one other provider, keys through External Secrets
-   (*platform*). Verified by sending the same request through one model name to either
-   provider, switching it in `models.yaml`.
+4. **Self-hosted models on the cluster.** GPUs on the cluster (*platform*: a GPU node pool,
+   the NVIDIA device plugin). A vLLM server started for a task and deleted after it; its
+   `models.yaml` entry says how to start it. Weights cached in S3; measure the cold start.
 
-4. **Pipelines.** The pipeline spec, the generator, and the runner with `llm` and `container`
-   steps. Verified with a two-step pipeline.
+5. **Real tasks.** An adversarial review of one of the org's repos (one agent finds issues, a
+   second disputes them, a third writes the report). Then the podcast's steps one at a time:
+   split an opinion by author, write a script, voice it (text-to-speech models join
+   `models.yaml`).
 
-5. **Agents.** Tools, a role per step, output checked against its schema. Verified with an
-   adversarial review of one of the org's repos: one agent finds issues, a second disputes
-   them, a third step writes the report.
+6. **Pipelines.** Chain tasks once there are tasks to chain: each task's workspace output
+   becomes the next one's input. How (a workflow engine on the cluster, or something smaller)
+   is decided then, from what the real tasks need.
 
-6. **The podcast, on API providers.** Fan-out, `tts`, the mix step. An episode in S3.
-
-7. **GPUs on the cluster** (*platform*). A GPU node pool and node class, the NVIDIA device
-   plugin, GPU metrics. Verified with a Job that runs `nvidia-smi`: a node appears, the job
-   runs, the node is gone minutes later.
-
-8. **Self-hosted models.** vLLM and Kokoro servers started and stopped around the steps that
-   use them, weights cached in S3. Measure the cold start. Move the podcast's models onto them
-   and compare cost, speed and quality.
-
-9. **More kinds.** `image` (the repo's own server), `stt` (Whisper).
-
-10. **Schedules and cost.** CronWorkflows for pipelines that run on a schedule; cost per run
-    from the gateway's records and the GPU minutes.
-
-11. **Guardrails, throughout.** The GPU node pool's limit and the tenant's GPU quota cap spend;
-    cluster-down stops running workflows before its sweep, as it does for everything else.
+7. **Guardrails, throughout.** The GPU node pool's limit and the tenant's GPU quota cap spend;
+   cluster-down cleans up whatever a task leaves running.
 
 ## Not goals
 
@@ -225,6 +135,8 @@ image (Ubuntu, AWS CLI, [mise](https://mise.jdx.dev)) plus the tools listed in
 
 Every pull request runs the org's shared security scan: leaked secrets (gitleaks),
 vulnerable dependencies (Trivy), workflow problems (actionlint) and infrastructure
-misconfigurations such as in the dev container's Dockerfile (Checkov).
+misconfigurations such as in the dev container's Dockerfile (Checkov). It also runs the
+runner's lint, format check and tests (`cd runner && uv run pytest`), which load every task
+and model in the repo.
 
 `pre-commit install` adds the same secret check to every local commit.

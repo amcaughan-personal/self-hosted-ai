@@ -1,0 +1,17 @@
+name: python-checks
+
+# Lint, format check and tests for each Python project in the repo.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    uses: amcaughan-personal/shared-workflows/.github/workflows/python-checks.yml@9675aefc76407c0bfe39e2020aa6e2d08fde221c # v2.9.0
+    with:
+      working_directory: runner

@@ -2,3 +2,4 @@
 # machine, if you use mise there). For example:
 #   terraform 1.17.2
 # For Python projects, set the Python version in .python-version instead (uv and CI read it).
+uv 0.13.8
