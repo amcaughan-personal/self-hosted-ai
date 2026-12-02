@@ -1,0 +1,16 @@
+name: format-check
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formatting:
+    uses: amcaughan-personal/shared-workflows/.github/workflows/format-check.yml@9675aefc76407c0bfe39e2020aa6e2d08fde221c # v2.9.0
+    with:
+      terraform_modules_dir: infra/terragrunt
+      terragrunt_working_dir: infra/terragrunt
