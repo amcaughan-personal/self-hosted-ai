@@ -1,93 +1,102 @@
 # self-hosted-ai
 
-Open AI models (LLMs, text-to-speech) run on AWS GPU instances that exist only while a job
-runs. A job is a container or a script plus the GPU it needs; [SkyPilot](https://github.com/skypilot-org/skypilot)
-finds capacity (spot first), runs it in this AWS account, writes the result to S3 and shuts
-the machine down. Nothing runs, and nothing costs, between jobs except a small always-on
-API server.
+Open AI models (LLMs, text-to-speech) run as jobs on GPU nodes that exist only while a job
+runs. It's a tenant of [eks-platform](https://github.com/amcaughan-personal/eks-platform):
+[SkyPilot](https://github.com/skypilot-org/skypilot) runs in this team's namespace on the
+shared EKS cluster, and sends each job to the cluster, where Karpenter adds a spot GPU node
+for it and removes the node when the job ends. Results land in S3.
 
 The first user is a pipeline that turns a court opinion into a podcast: an open-weight LLM
 splits the opinion by author (majority, concurrences, dissents) and writes a script, an open
 text-to-speech model voices each part, and the result lands in S3 as an MP3.
 
-## Why SkyPilot, not a hand-built platform
+## Running it
 
-AWS Batch and Step Functions could do the same: a compute environment that scales from zero,
-job definitions, retries. SkyPilot already does it, well: it picks the cheapest instance type
-and region with capacity, recovers jobs from spot interruptions, and runs from a short YAML
-file per job. It's Apache-2.0 and runs entirely in our own account; we pay only for what it
-launches. This repo is the setup around it: IAM, the API server, triggers, the model cache and
-cost guardrails.
-
-**Trade-off:** SkyPilot creates and deletes AWS resources itself, at run time, rather than
-through Terraform. Its permissions are scoped down (see the roadmap) and everything it creates
-is tagged and checked for leftovers.
-
-## How it fits together
+Like everything on the platform, it runs whenever the cluster does:
 
 ```
-trigger (schedule, S3 upload, CLI)
-  └─► SkyPilot API server (always on, small; holds the state: what's running, what ran)
-        └─► managed job ─► GPU spot instance: setup, run, write to S3 ─► terminated
+cluster-up  →  sky jobs launch jobs/<job>.yaml        (or a schedule fires)
+            →  Karpenter adds a GPU node → the job runs → output to S3 → node removed
+cluster-down  (nightly, or right after)
 ```
 
-The API server is the one place that knows what exists. The `sky` CLI and the Python SDK are
-thin clients that talk to it, so anything can start a job: a laptop, a scheduled Lambda, a
-pipeline step. Without it, every short-lived client (a scheduled container, a CI job) would start
-with empty state and not know about jobs or machines another client started.
+For a one-off (voice one opinion), bring the cluster up, submit the job, and let the nightly
+teardown take it down. Kept up (`KEEP_CLUSTER_UP`), it runs in perpetuity: schedules fire on
+time and jobs can be submitted at any hour. Nothing but the outputs in S3 outlives a cluster:
+SkyPilot's job history goes with it, as the platform's metrics do.
+
+## Why SkyPilot
+
+Kubernetes Jobs and Karpenter alone could run a container on a GPU node. SkyPilot adds the job
+model on top: one short YAML per job (resources, setup, run), managed jobs that retry failures
+and recover from spot interruptions, and a CLI and Python SDK for submitting and following
+them. It's Apache-2.0; we pay only for the nodes the jobs use. If a job ever needs a GPU the
+cluster can't provide, the same YAML can run on plain EC2.
+
+Its API server holds the state (which jobs exist, which ran), and the `sky` CLI and SDK are thin
+clients that talk to it, so jobs can be submitted from a laptop, a schedule or another job alike.
+
+## How it fits the platform
+
+| | Where |
+|---|---|
+| SkyPilot API server | This namespace, from its Helm chart, deployed by Argo CD from `k8s/` |
+| Its database | Postgres from the platform's CloudNativePG operator |
+| GPU nodes | A Karpenter GPU node pool in eks-platform: spot `g6`/`g6e`, tainted so only GPU jobs land on them, with a hard limit on what it can launch |
+| Schedules | Kubernetes CronJobs in `k8s/`, each submitting a managed job: adding a schedule is a pull request |
+| AWS access (S3) | Pod Identity: roles named `self-hosted-ai-pod-*`, with this repo's permissions boundary |
+| Budget | The tenant's quota, GPUs included, set in eks-platform's `gitops/tenants/self-hosted-ai/` |
+| Cleanup | cluster-down's existing sweep: GPU nodes are Karpenter's, so nothing new can be left behind |
 
 ## Roadmap
 
-Each milestone is small and ends with something verified.
+Each milestone is small and ends with something verified. Some are pull requests to
+eks-platform (marked *platform*).
 
-0. **Prerequisites**
-   - GPU quota: new accounts often allow 0 vCPUs of G-type instances. Request on-demand and
-     spot quota for G instances (L4 `g6`, L40S `g6e`) in us-east-2.
-   - An AWS budget alarm for this repo's resources (tag `Repo`).
-   - SkyPilot's IAM permissions, from its minimal-permissions guide, as a role in
-     personal-infra with this repo's permissions boundary.
+0. **Prerequisites.** GPU quota for spot and on-demand G instances (L4 `g6`, L40S `g6e`) in
+   us-east-2: new accounts often allow none. An AWS budget alarm for GPU spend.
 
-1. **Hello GPU.** `sky launch` a job that runs `nvidia-smi` on a spot L4 and writes the output to
-   S3, then tears down. A cleanup check confirms nothing is left: no instances, volumes or
-   security groups tagged as ours.
+1. **GPUs on the cluster** (*platform*). A Karpenter GPU node pool and node class (an
+   NVIDIA-ready image), the NVIDIA device plugin as an addon, GPU metrics in monitoring.
+   Verified with a plain Kubernetes Job that runs `nvidia-smi`: a GPU node appears, the job
+   runs, the node is gone five minutes later.
 
-2. **Managed jobs.** The same job through `sky jobs launch`: retries, spot recovery (tested by
-   interrupting an instance), the jobs controller stopping itself when idle. Measure what one
-   run costs, cold start included.
+2. **Onboard the tenant** (*platform*). `gitops/tenants/self-hosted-ai/`: this repo, its budget
+   (with a GPU count), its pod roles. Then this repo's AWS stack: an S3 bucket for inputs,
+   outputs and model weights, and the pod role that reads and writes it.
 
-3. **API server.** Deploy the SkyPilot API server once, always on: a small instance running its
-   Docker image, with its state on a persistent volume, reachable only privately, with
-   authentication. Point the CLI at it with `sky api login`.
+3. **SkyPilot's API server** in the namespace, on CloudNativePG, configured to run jobs on the
+   cluster in this namespace. Reached with `kubectl port-forward` and `sky api login`. Open
+   question: which of the chart's cluster-wide pieces (its ingress controller, permissions)
+   a tenant may install, and which belong to the platform.
 
-4. **Triggers.** Start jobs without a laptop: EventBridge Scheduler (cron) or an S3 upload
-   event runs a small Lambda that submits a managed job to the API server through the
-   SkyPilot SDK. The Lambda only talks to the API server; the API server holds the AWS
-   permissions.
+4. **Managed jobs.** The `nvidia-smi` job through `sky jobs launch`: retries, recovery from a
+   spot interruption (tested by interrupting the node), output to S3. Measure what a run costs,
+   cold start included.
 
-5. **Model weights cache.** Weights live in an S3 bucket in this account, downloaded once from
-   their source. Jobs stream them onto the GPU (vLLM supports this with the Run:ai Model
-   Streamer) instead of downloading them every time. Measure the cold start before and after.
+5. **Schedules.** A generic CronJob that submits a named job YAML to the API server. Verified
+   with a schedule that runs the smoke-test job every hour while the cluster is up.
 
-6. **First models.** An LLM job (vLLM serving an open-weight model sized for one GPU) and a
-   text-to-speech job (Kokoro for single voices, Dia for dialogue). Compare a few candidate
-   models on cost, speed and quality.
+6. **Model weights cache.** Weights downloaded once into S3, then streamed onto the GPU by each
+   job (vLLM supports this with the Run:ai Model Streamer). Measure the cold start before and
+   after.
 
-7. **The podcast pipeline.** Chain the steps through S3: opinion PDF → script (LLM) → audio per
-   section (TTS) → mixed MP3 (ffmpeg, CPU). Each step is a separate job that is safe to retry.
+7. **First models.** An LLM job (vLLM serving an open-weight model sized for one GPU) and a
+   text-to-speech job (Kokoro for single voices, Dia for dialogue). Compare a few candidates on
+   cost, speed and quality.
 
-8. **Guardrails, throughout.** Maximum spend, everything tagged by repo and job, and a scheduled
-   check that nothing tagged as ours runs or exists unexpectedly.
+8. **The podcast pipeline.** Chain the steps through S3: opinion PDF → script (LLM) → audio per
+   section (TTS) → mixed MP3 (ffmpeg, CPU). Each step is a separate job, safe to retry.
 
-Later, maybe: the EKS cluster ([eks-platform](https://github.com/amcaughan-personal/eks-platform))
-as another place SkyPilot can run jobs (it supports Kubernetes), with a Karpenter GPU node
-pool.
+9. **Guardrails, throughout.** The GPU node pool's limit and the tenant's GPU quota cap spend;
+   cluster-down stops running jobs before its sweep, as it does for everything else.
 
 ## Not goals
 
 - Serving live, low-latency traffic: a model that must answer in seconds needs a warm endpoint,
   which is a different problem.
 - Training models.
-- Other clouds: SkyPilot supports them, this repo doesn't use them.
+- Keeping job history between clusters: outputs live in S3; everything else is rebuilt.
 
 ## Development environment
 
