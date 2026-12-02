@@ -7,6 +7,11 @@ claude:
   provider: bedrock
   model_id: us.anthropic.claude-opus-5-5
 
+# Amazon's own small model on Bedrock: cheap, and calls tools well enough for smoke tests.
+nova-lite:
+  provider: bedrock
+  model_id: us.amazon.nova-2-lite-v1:0
+
 # An open model on your own machine, served by Ollama (`ollama serve`, `ollama pull qwen3:8b`).
 laptop:
   provider: openai-compatible

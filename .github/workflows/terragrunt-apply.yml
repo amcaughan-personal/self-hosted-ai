@@ -1,0 +1,62 @@
+name: terragrunt-apply
+
+# Applies infrastructure from main. There's one environment (like the cluster), so the run
+# first plans every stack read-only and puts the plan in the run's summary; the apply then
+# waits for approval in infra-production. A stack that would destroy or replace anything
+# stops the run and is applied locally. Output stays on the runner (this repo is public);
+# the summaries list changes by address and type.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - ".tool-versions"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # An older run still waiting for approval would hold the apply job's queue (and fail anyway:
+  # only the tip of main is applied), so it's cancelled. A run that's applying is never touched.
+  supersede:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # to cancel older runs of this workflow
+    steps:
+      - uses: amcaughan-personal/shared-workflows/.github/actions/cancel-superseded@9675aefc76407c0bfe39e2020aa6e2d08fde221c # v2.9.0
+
+  plan:
+    needs: supersede
+    uses: amcaughan-personal/shared-workflows/.github/workflows/terragrunt-plan.yml@9675aefc76407c0bfe39e2020aa6e2d08fde221c # v2.9.0
+    permissions:
+      contents: read
+      id-token: write # to sign in to AWS as the read-only plan role
+      pull-requests: write # requested by the shared workflow for PR comments; unused here
+    with:
+      aws_region: us-east-2
+      terragrunt_working_dir: infra/terragrunt
+      report_title: "Plan (applies after approval)"
+    secrets:
+      aws_role_arn: ${{ secrets.PLAN_ROLE_ARN }}
+
+  apply:
+    needs: plan
+    # One apply at a time; queued behind a run that's applying, never cancelling it.
+    concurrency:
+      group: terragrunt-apply
+      cancel-in-progress: false
+    uses: amcaughan-personal/shared-workflows/.github/workflows/terragrunt-apply.yml@9675aefc76407c0bfe39e2020aa6e2d08fde221c # v2.9.0
+    permissions:
+      contents: read
+      id-token: write # to sign in to AWS as the apply role
+    with:
+      terragrunt_working_dir: infra/terragrunt/live
+      environment: infra-production
+      # What the infrastructure depends on (the same paths that start this workflow): an
+      # approved run still applies if later commits changed only other files.
+      infra_paths: infra .tool-versions
+      aws_region: us-east-2
+    secrets:
+      aws_role_arn: ${{ secrets.APPLY_ROLE_ARN }}

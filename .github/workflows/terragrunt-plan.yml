@@ -1,0 +1,30 @@
+name: terragrunt-plan
+
+# Plans every Terragrunt stack on pull requests that touch infrastructure, and comments
+# the changes (addresses and types only; this repo is public).
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - ".tool-versions"
+      - ".github/workflows/terragrunt-plan.yml"
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: terragrunt-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    uses: amcaughan-personal/shared-workflows/.github/workflows/terragrunt-plan.yml@9675aefc76407c0bfe39e2020aa6e2d08fde221c # v2.9.0
+    with:
+      aws_region: us-east-2
+      terragrunt_working_dir: infra/terragrunt
+    secrets:
+      aws_role_arn: ${{ secrets.PLAN_ROLE_ARN }}
