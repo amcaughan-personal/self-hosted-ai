@@ -1,40 +1,22 @@
 from pathlib import Path
 
 import pytest
-import yaml
-from strands.models.bedrock import BedrockModel
-from strands.models.openai import OpenAIModel
 
-from runner.models import build_model
+from runner.__main__ import connected_model
 from runner.tasks import Task, load_task, load_tools, render_prompt
 from runner.workspace import MAX_BYTES, Workspace
 
 REPO = Path(__file__).parents[2]
 
-MODELS = {
-    "claude": {"provider": "bedrock", "model_id": "us.anthropic.claude-opus-5-5", "region": "us-east-2"},
-    "laptop": {"provider": "openai-compatible", "base_url": "http://localhost:11434/v1", "model_id": "m"},
-    "hosted": {
-        "provider": "openai-compatible",
-        "base_url": "https://api.example.com/v1",
-        "model_id": "m",
-        "api_key_env": "EXAMPLE_KEY",
-    },
-}
 
-
-def test_the_provider_decides_the_model_class(monkeypatch):
-    monkeypatch.setenv("EXAMPLE_KEY", "secret")
-    assert isinstance(build_model("claude", MODELS), BedrockModel)
-    assert isinstance(build_model("laptop", MODELS), OpenAIModel)
-    assert isinstance(build_model("hosted", MODELS), OpenAIModel)
-
-
-def test_unknown_model_or_provider_is_an_error():
-    with pytest.raises(ValueError, match="no model 'gpt'"):
-        build_model("gpt", MODELS)
-    with pytest.raises(ValueError, match="unknown provider 'azure'"):
-        build_model("x", {"x": {"provider": "azure"}})
+def test_the_model_comes_only_from_the_connection(monkeypatch):
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost:1/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "none")
+    monkeypatch.setenv("OPENAI_MODEL", "small:latest")
+    assert connected_model().get_config()["model_id"] == "small:latest"
+    monkeypatch.delenv("OPENAI_MODEL")
+    with pytest.raises(SystemExit, match="OPENAI_MODEL not set"):
+        connected_model()
 
 
 def test_prompt_values_are_filled_and_missing_ones_named():
@@ -110,12 +92,7 @@ def test_oversized_reads_and_writes_are_refused(tmp_path):
         workspace.read("big.txt")
 
 
-def test_repo_tasks_and_models_load(tmp_path):
-    """Every task in tasks/ loads with its tools; every model in models.yaml builds."""
+def test_repo_tasks_load(tmp_path):
+    """Every task in tasks/ loads with its tools."""
     for task_dir in (REPO / "tasks").iterdir():
         load_tools(load_task(task_dir), Workspace(str(tmp_path)))
-    models = yaml.safe_load((REPO / "models.yaml").read_text())
-    for name, entry in models.items():
-        if entry.get("provider") == "bedrock":
-            entry.setdefault("region", "us-east-2")
-        assert build_model(name, models)

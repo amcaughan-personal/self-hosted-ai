@@ -15,3 +15,8 @@ jobs:
     uses: amcaughan-personal/shared-workflows/.github/workflows/python-checks.yml@f37823e61007294197860a5c8aac48acc257bcc3 # v2.10.0
     with:
       working_directory: runner
+
+  connect:
+    uses: amcaughan-personal/shared-workflows/.github/workflows/python-checks.yml@f37823e61007294197860a5c8aac48acc257bcc3 # v2.10.0
+    with:
+      working_directory: connect
