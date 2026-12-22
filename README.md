@@ -8,6 +8,7 @@ without depending on any one AI company, model or machine.
 ai opencode --model kimi-k3.1                   # a coding agent, on a large open model on Bedrock
 ai opencode --model gpt-oss-20b --on laptop     # the same agent, on a model on this machine
 ai run-task tasks/hello --model gpt-oss-20b --workspace ./work/hello     # one small batch task
+ai drill                                        # the same checked tasks everywhere, compared
 ai models                                       # what there is, and where
 ai help                                         # everything else
 ```
@@ -106,6 +107,32 @@ out) and reads or writes over 1 MB. Nothing the model sends is ever built into a
 model reads can try to steer it; the short tool list, and the credentials the task runs with, limit
 what that can achieve. A coding agent has no such limits: it can run commands as you.
 
+## The swap drill
+
+`ai drill` runs the same tasks on every model and backend, checks what they produced, and compares:
+how many passed, and how long it took. It's the proof that switching still works, and what each
+switch would cost. Run it after changing `models.yaml`, and before relying on a new model.
+
+```bash
+ai drill --times 3                        # every task, everywhere that answers, three times each
+ai drill --agent opencode --model glm-5   # through OpenCode, on one model
+```
+
+A task takes part if its `task.yaml` says what it should produce, under `expect`: file names, and
+what should be in them. Its `files/`, if it has any, are copied into the workspace first.
+
+| Task | Checks |
+|---|---|
+| `hello` | Can it use a tool at all? |
+| `extract` | Does it get the right facts out of an email, in the format asked for? |
+| `tally` | Can it work through several files and keep track? |
+| `edit` | Does it make one change and leave the rest alone? |
+
+Checking only reads files: nothing a model wrote is executed. In a drill, OpenCode may only work on
+files (no commands, no web), and keeps its settings and sessions apart from yours. These are small
+tasks: passing them shows a model is usable, not that it's good at hard work. Models vary from run
+to run, so one failure means little.
+
 ## Running in the cloud
 
 Every commit on main gets an image in ECR, `self-hosted-ai-runner:<commit>`, for x86 and ARM, with
@@ -131,7 +158,7 @@ models.yaml    backends, models, and which has which
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
 servers/       model servers to run yourself. Today: ollama.sh, the `laptop` backend
-tasks/         tasks for the runner. Today: hello, the smoke test
+tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry
 ```
 
@@ -141,8 +168,8 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 ## Roadmap
 
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock and on this laptop.
-2. **Prove it, regularly.** Tasks that check their own result, and one command that runs them on
-   every model and backend and compares passes, time and tokens.
+2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
+   per run.
 3. **A rented GPU.** vLLM in a container on an EC2 GPU instance, as the `gpu` backend: reached
    through a tunnel, with no open ports, and shut down when idle. The same container is what a GPU
    at home would run. Copies of the weights kept in S3.

@@ -1,0 +1,3 @@
+milk, 14
+apples, 25, void
+bread, 22
