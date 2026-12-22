@@ -18,6 +18,8 @@ name=self-hosted-ai-gpu # its launch template, tag and role; the timer and its r
 max_hours=12
 cents_per_hour=80
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=servers/timer.sh
+. "$here/timer.sh"
 
 fail() {
   echo "gpu.sh: $*" >&2
@@ -61,17 +63,8 @@ deadline() {
   date -u -d "${timer%%)*}Z" +%s
 }
 
-# The deadline is a timer in AWS, so it works even if the machine or this computer doesn't.
 set_deadline() { # <seconds since 1970>
-  local action=create-schedule account names
-  names=$(aws scheduler list-schedules --name-prefix "$name-stop" --query 'Schedules[].Name' --output text)
-  [ -z "$names" ] || action=update-schedule
-  account=$(aws sts get-caller-identity --query Account --output text)
-  aws scheduler "$action" --name "$name-stop" \
-    --schedule-expression "at($(date -u -d "@$1" +%Y-%m-%dT%H:%M:%S))" \
-    --flexible-time-window Mode=OFF --action-after-completion DELETE \
-    --target "$(printf '{"Arn":"arn:aws:scheduler:::aws-sdk:ec2:terminateInstances","RoleArn":"arn:aws:iam::%s:role/%s-stop","Input":"{\\"InstanceIds\\":[\\"%s\\"]}"}' "$account" "$name" "$machine")" \
-    >/dev/null
+  delete_at "$name-stop" "$machine" "$1"
   echo "It will be deleted at $(date -d "@$1" '+%a %H:%M'), or after 30 minutes without use."
 }
 

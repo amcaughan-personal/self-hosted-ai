@@ -1,7 +1,8 @@
-"""servers/gpu.sh against a fake `aws`: no rented machine may be left without a deadline."""
+"""servers/gpu.sh and models.sh against a fake `aws`: no rented machine may be left without a deadline."""
 
 import json
 import os
+import re
 import subprocess
 import time
 from datetime import UTC, datetime
@@ -19,7 +20,7 @@ if [ "$2" = "${FAIL:-}" ]; then echo "${ERROR:-AccessDenied}" >&2; exit 1; fi
 case "$2" in
   describe-instances) cat "$STATE/machine" 2>/dev/null || true ;;
   describe-subnets) printf 'subnet-a\\tsubnet-b\\n' ;;
-  run-instances) echo i-0abc | tee "$STATE/machine" ;;
+  run-instances) name=--user-data arg "$@" >"$STATE/user-data"; echo i-0abc | tee "$STATE/machine" ;;
   terminate-instances) rm "$STATE/machine" ;;
   get-caller-identity) echo 123456789012 ;;
   list-schedules) [ ! -f "$STATE/timer" ] || echo self-hosted-ai-gpu-stop ;;
@@ -44,10 +45,10 @@ def gpu(tmp_path):
         (tmp_path / name).write_text(content)
         (tmp_path / name).chmod(0o755)
 
-    def run(*args, **env):
+    def run(*args, script=SCRIPT, **env):
         path = f"{tmp_path}:{os.environ['PATH']}"
         return subprocess.run(
-            [SCRIPT, *args],
+            [script, *args],
             env=os.environ | {"PATH": path, "STATE": str(tmp_path)} | env,
             capture_output=True,
             text=True,
@@ -133,3 +134,24 @@ def test_down_deletes_the_machine_and_its_timer(gpu, tmp_path):
 def test_hours_are_checked_before_anything_starts(gpu, tmp_path, hours):
     assert "whole number from 1 to 12" in gpu("up", "--hours", hours).stderr
     assert calls(tmp_path) == ""
+
+
+def test_a_model_is_saved_by_a_machine_with_a_deadline(gpu, tmp_path):
+    script = SCRIPT.with_name("models.sh")
+    assert "isn't in saved-models.txt" in gpu("save", "gpt-9", script=script).stderr
+    assert "run-instances" not in calls(tmp_path)
+
+    assert gpu("save", "gpt-oss-20b", "kimi-k3.1-pro", script=script).returncode == 0
+    assert hours_left(tmp_path) == pytest.approx(12, abs=0.05)
+    boot = (tmp_path / "user-data").read_text()
+    place = "s3://self-hosted-ai-models-123456789012"
+    assert re.search(rf"save_model.py openai/gpt-oss-20b@\w{{40}} {place}/gpt-oss-20b\n", boot)
+    assert re.search(rf"Kimi-K3.1-Pro@\w{{40}} {place}/kimi-k3.1-pro --frozen\n", boot)
+    assert len(boot) < 16_000  # AWS's limit
+    assert subprocess.run(["bash", "-n", tmp_path / "user-data"], check=False).returncode == 0
+
+
+def test_a_saving_machine_whose_deadline_cant_be_set_is_deleted(gpu, tmp_path):
+    result = gpu("save", "gpt-oss-20b", script=SCRIPT.with_name("models.sh"), FAIL="create-schedule")
+    assert result.returncode != 0
+    assert not (tmp_path / "machine").exists()
