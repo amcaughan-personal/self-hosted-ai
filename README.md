@@ -9,6 +9,7 @@ ai opencode --model kimi-k3.1                   # a coding agent, on a large ope
 ai opencode --model gpt-oss-20b --on laptop     # the same agent, on a model on this machine
 ai run-task tasks/hello --model gpt-oss-20b --workspace ./work/hello     # one small batch task
 ai models                                       # what there is, and where
+ai help                                         # everything else
 ```
 
 ## How it fits together

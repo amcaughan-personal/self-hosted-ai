@@ -85,9 +85,21 @@ def test_any_command_gets_the_connection_and_its_own_arguments(tmp_path):
 
 def test_command_line_mistakes_fail_cleanly(tmp_path):
     assert ai(tmp_path, "models").stdout.split()[:3] == ["small", "hosted,", "home"]
-    assert "--model is needed" in ai(tmp_path, "opencode").stderr
+    assert "which model? Add --model" in ai(tmp_path, "opencode").stderr
     missing = ai(tmp_path, "no-such-agent", "--model", "small")
-    assert (missing.returncode, missing.stderr) == (1, "ai: no-such-agent isn't installed\n")
+    assert (missing.returncode, missing.stderr) == (
+        1,
+        "ai: no-such-agent isn't installed (`ai help` says how to use ai)\n",
+    )
+
+
+def test_help_lists_what_there_is_and_agents_keep_their_own(tmp_path):
+    for args in ([], ["help"], ["--help"]):
+        run = ai(tmp_path, *args)
+        assert run.returncode == 0
+        assert "small              hosted, home" in run.stdout
+        assert "https://api.example.com/v1" in run.stdout
+    assert "usage: " in ai(tmp_path, sys.executable, "--help").stdout
 
 
 def test_every_model_in_the_repo_resolves_on_every_backend(monkeypatch):
