@@ -7,6 +7,7 @@ configuration format gets an adapter, the only place that knows the format.
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 
 from connect.catalog import Connection
 
@@ -23,6 +24,30 @@ def launch(command: list[str], connection: Connection) -> Launch:
         command, extra = adapter(command, connection)
         env |= extra
     return command, env
+
+
+def launch_task(
+    agent: str, task: Path, prompt: str, workspace: Path, own_data: Path, connection: Connection
+) -> Launch:
+    """Run one task to the end on its own, for `ai drill`. The command is started in the workspace;
+    own_data is a folder for whatever the agent itself keeps."""
+    match agent:
+        case "run-task":
+            return launch(["run-task", str(task), "--workspace", str(workspace)], connection)
+        case "opencode":
+            command, env = launch(["opencode", "run", prompt], connection)
+            # Nobody is watching, so it may only work on files in the workspace: no commands, no web.
+            config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+            config["permissions"] = [{"action": "*", "resource": "*", "effect": "deny"}] + [
+                {"action": action, "resource": "*", "effect": "allow"}
+                for action in ("read", "edit", "glob", "grep", "list")
+            ]
+            # Its own settings and sessions: yours don't change the result, runs side by side don't
+            # collide, and the drill stays out of your history.
+            folders = {f"XDG_{kind}_HOME": str(own_data / kind) for kind in ("CONFIG", "DATA", "STATE")}
+            return command, env | folders | {"OPENCODE_CONFIG_CONTENT": json.dumps(config)}
+        case _:
+            raise ValueError(f"the drill doesn't know how to run {agent!r} (it knows: run-task, opencode)")
 
 
 def _opencode(command: list[str], connection: Connection) -> Launch:

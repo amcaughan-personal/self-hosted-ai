@@ -1,0 +1,9 @@
+# Several steps: does it find every file, keep track across them, and get the sums right?
+description: Add up sales across a folder of files.
+tools: [list_files, read_file, write_file]
+prompt: |
+  The files in sales/ each hold one shop's sales, one per line, as "product, amount". Add them up
+  and write totals.json: a JSON object from each product to its total amount over all shops, as
+  whole numbers. Leave out any sale marked void.
+expect:
+  totals.json: {apples: 61, bread: 47, milk: 30}

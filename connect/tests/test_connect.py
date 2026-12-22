@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from connect.agents import launch
+from connect.agents import launch, launch_task
 from connect.catalog import load_catalog, resolve
+from connect.drill import check, connections, drill
 
 REPO = Path(__file__).parents[2]
 
@@ -112,3 +113,63 @@ def test_every_model_in_the_repo_resolves_on_every_backend(monkeypatch):
     for name, model in catalog["models"].items():
         for backend in model["ids"]:
             assert resolve(catalog, name, backend).model_id
+
+
+FAKE_AGENT = """#!/bin/sh
+[ -f in.txt ] && cat in.txt > out.txt
+"""
+
+
+@pytest.fixture
+def task(tmp_path):
+    folder = tmp_path / "tasks" / "copy"
+    (folder / "files").mkdir(parents=True)
+    (folder / "files" / "in.txt").write_text("hi\n")
+    (folder / "task.yaml").write_text("prompt: copy it\nexpect: {out.txt: hi}\n")
+    return folder
+
+
+def test_a_drill_runs_each_task_in_its_own_folder_and_checks_it(tmp_path, monkeypatch, task):
+    agent = tmp_path / "bin" / "run-task"
+    agent.parent.mkdir()
+    agent.write_text(FAKE_AGENT)
+    agent.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{agent.parent}:{os.environ['PATH']}")
+    home = resolve(CATALOG, "small", "home")
+    [[passed]] = drill("run-task", [task], [home], timeout=10)
+    assert (passed.model, passed.backend, passed.task, passed.problem) == ("small", "home", "copy", "")
+    assert not (task / "files" / "out.txt").exists()
+    (task / "files" / "in.txt").write_text("bye")
+    [[failed]] = drill("run-task", [task], [home], timeout=10)
+    assert failed.problem == "out.txt line 1 is 'bye', not 'hi'"
+    agent.write_text("#!/bin/sh\necho no such model >&2; exit 1")
+    [[broken]] = drill("run-task", [task], [home], timeout=10)
+    assert broken.problem == "run-task failed: no such model"
+    agent.write_text("#!/bin/sh\nexec sleep 5")
+    [[slow]] = drill("run-task", [task], [home], timeout=1)
+    assert slow.problem == "stopped after 1s"
+
+
+def test_json_is_compared_as_data(tmp_path):
+    expect = {"a.json": {"x": 1, "y": 2}}
+    assert check(tmp_path, expect) == "no a.json"
+    (tmp_path / "a.json").write_text('{"y": 2,\n "x": 1}')
+    assert check(tmp_path, expect) == ""
+    (tmp_path / "a.json").write_text("```json")
+    assert check(tmp_path, expect) == "a.json isn't valid JSON"
+
+
+def test_backends_that_do_not_answer_are_skipped_and_said_so():
+    ready, skipped = connections(CATALOG, "small", "home")
+    assert ready == []
+    assert skipped[0].startswith("small on home: nothing answers at http://localhost:1/v1")
+
+
+def test_an_unwatched_opencode_may_only_touch_files(tmp_path):
+    _, env = launch_task(
+        "opencode", tmp_path, "hi", tmp_path, tmp_path / "own", resolve(CATALOG, "small", "home")
+    )
+    rules = json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"]
+    assert env["XDG_DATA_HOME"].startswith(str(tmp_path / "own"))
+    assert rules[0] == {"action": "*", "resource": "*", "effect": "deny"}
+    assert {rule["action"] for rule in rules[1:]} == {"read", "edit", "glob", "grep", "list"}
