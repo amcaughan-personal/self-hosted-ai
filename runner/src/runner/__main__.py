@@ -20,20 +20,10 @@ import sys
 from pathlib import Path
 
 from strands import Agent
-from strands.models.openai import OpenAIModel
 
+from runner.model import connected_model
 from runner.tasks import load_task, load_tools, render_prompt
 from runner.workspace import Workspace
-
-
-def connected_model() -> OpenAIModel:
-    missing = [v for v in ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL") if not os.environ.get(v)]
-    if missing:
-        sys.exit(f"run-task: {', '.join(missing)} not set; start it with `ai run-task ... --model <name>`")
-    return OpenAIModel(
-        client_args={"base_url": os.environ["OPENAI_BASE_URL"], "api_key": os.environ["OPENAI_API_KEY"]},
-        model_id=os.environ["OPENAI_MODEL"],
-    )
 
 
 def main() -> None:

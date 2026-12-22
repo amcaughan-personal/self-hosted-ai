@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from runner.__main__ import connected_model
+from runner.model import ChatModel, connected_model
 from runner.tasks import Task, load_task, load_tools, render_prompt
 from runner.workspace import MAX_BYTES, Workspace
 
@@ -17,6 +17,23 @@ def test_the_model_comes_only_from_the_connection(monkeypatch):
     monkeypatch.delenv("OPENAI_MODEL")
     with pytest.raises(SystemExit, match="OPENAI_MODEL not set"):
         connected_model()
+
+
+def test_a_models_reasoning_is_sent_back_to_it():
+    use = {"toolUse": {"toolUseId": "1", "name": "list_files", "input": {}}}
+    thought = {"reasoningContent": {"reasoningText": {"text": "List them first."}}}
+    formatted = ChatModel.format_request_messages(
+        [
+            {"role": "user", "content": [{"text": "What's here?"}]},
+            {"role": "assistant", "content": [thought, use]},
+            {"role": "user", "content": [{"toolResult": {"toolUseId": "1", "content": [{"text": "a"}]}}]},
+            {"role": "assistant", "content": [{"text": "a"}]},
+        ],
+        system_prompt="Be brief.",
+    )
+    first, last = [m for m in formatted if m["role"] == "assistant"]
+    assert (first["reasoning"], first["tool_calls"][0]["id"]) == ("List them first.", "1")
+    assert "reasoning" not in last
 
 
 def test_prompt_values_are_filled_and_missing_ones_named():
