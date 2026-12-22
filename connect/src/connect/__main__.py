@@ -55,7 +55,7 @@ Backends:
 If it doesn't work:
   "No AWS credentials", or an expired key    sign in to AWS again, then rerun
   can't connect to the laptop backend        start its server: servers/ollama.sh up
-  can't connect to the gpu backend           rent a machine: servers/gpu.sh up (about $0.80 an hour)
+  can't connect to the gpu backend           rent a machine: servers/gpu.sh up <model> (from $0.80 an hour)
 
 Models and backends are defined in {path}
 (set MODELS_FILE to use another file).

@@ -13,6 +13,8 @@ locals {
   account_id           = data.aws_caller_identity.current.account_id
   permissions_boundary = "arn:aws:iam::${local.account_id}:policy/${var.permissions_boundary_name}"
 
+  models_arn = "arn:aws:s3:::${var.models_bucket}-${local.account_id}" # see modules/model-bucket
+
   # Machines and disks don't get the provider's tags, because Terraform doesn't create them. The
   # Repo tag is also what lets the timer's role delete a machine.
   machine_tags = merge(data.aws_default_tags.current.tags, { Name = var.name })
@@ -23,8 +25,7 @@ resource "aws_launch_template" "this" {
   update_default_version = true
 
   # Amazon Linux with Docker and NVIDIA's drivers: the newest at each launch.
-  image_id      = "resolve:ssm:/aws/service/ecs/optimized-ami/amazon-linux-2023/gpu/recommended/image_id"
-  instance_type = var.instance_type
+  image_id = "resolve:ssm:/aws/service/ecs/optimized-ami/amazon-linux-2023/gpu/recommended/image_id"
 
   # The machine deletes itself, disk included, by shutting down.
   instance_initiated_shutdown_behavior = "terminate"
@@ -76,7 +77,7 @@ resource "aws_security_group" "this" {
   }
 }
 
-# The machine's role: a Session Manager tunnel, and nothing else.
+# The machine's role: a Session Manager tunnel, and reading our saved models.
 resource "aws_iam_role" "machine" {
   name                 = var.name
   permissions_boundary = local.permissions_boundary
@@ -105,6 +106,19 @@ resource "aws_iam_role_policy" "machine" {
         "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel",
       ]
       Resource = "*"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "models" {
+  name = "read-models"
+  role = aws_iam_role.machine.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:ListBucket", "s3:GetObject"]
+      Resource = [local.models_arn, "${local.models_arn}/*"]
     }]
   })
 }
