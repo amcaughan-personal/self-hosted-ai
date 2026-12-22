@@ -25,11 +25,11 @@ jobs:
     permissions:
       actions: write # to cancel older runs of this workflow
     steps:
-      - uses: amcaughan-personal/shared-workflows/.github/actions/cancel-superseded@f37823e61007294197860a5c8aac48acc257bcc3 # v2.10.0
+      - uses: amcaughan-personal/shared-workflows/.github/actions/cancel-superseded@7402198aea80e50e7b2a6d9222fdbe1cc7c2bdb8 # v2.11.0
 
   plan:
     needs: supersede
-    uses: amcaughan-personal/shared-workflows/.github/workflows/terragrunt-plan.yml@f37823e61007294197860a5c8aac48acc257bcc3 # v2.10.0
+    uses: amcaughan-personal/shared-workflows/.github/workflows/terragrunt-plan.yml@7402198aea80e50e7b2a6d9222fdbe1cc7c2bdb8 # v2.11.0
     permissions:
       contents: read
       id-token: write # to sign in to AWS as the read-only plan role
@@ -47,7 +47,7 @@ jobs:
     concurrency:
       group: terragrunt-apply
       cancel-in-progress: false
-    uses: amcaughan-personal/shared-workflows/.github/workflows/terragrunt-apply.yml@f37823e61007294197860a5c8aac48acc257bcc3 # v2.10.0
+    uses: amcaughan-personal/shared-workflows/.github/workflows/terragrunt-apply.yml@7402198aea80e50e7b2a6d9222fdbe1cc7c2bdb8 # v2.11.0
     permissions:
       contents: read
       id-token: write # to sign in to AWS as the apply role
