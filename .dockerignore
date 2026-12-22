@@ -1,3 +1,11 @@
-# Docker builds use the repo root as context only to reach .tool-versions (see .devcontainer).
+# Docker builds use the repo root as context: the dev container only to reach .tool-versions,
+# the runner image to reach runner/, the model catalog and the smoke-test task.
 *
 !.tool-versions
+!runner/pyproject.toml
+!runner/uv.lock
+!runner/.python-version
+!runner/src/
+!models.yaml
+!tasks/
+**/__pycache__

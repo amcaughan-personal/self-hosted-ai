@@ -4,3 +4,8 @@
 .vscode/
 # Local task workspaces (run-task --workspace ./work/...)
 work/
+
+# Terraform and Terragrunt working files
+.terraform/
+.terragrunt-cache/
+*.tfplan

@@ -30,3 +30,9 @@ updates:
     directory: /runner
     cooldown:
       default-days: 7
+  - package-ecosystem: docker
+    multi-ecosystem-group: dependencies
+    patterns: ["*"]
+    directory: /runner
+    cooldown:
+      default-days: 7

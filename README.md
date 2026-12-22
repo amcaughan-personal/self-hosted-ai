@@ -72,6 +72,10 @@ claude:
   provider: bedrock
   model_id: us.anthropic.claude-opus-5-5
 
+nova-lite:
+  provider: bedrock
+  model_id: us.amazon.nova-2-lite-v1:0
+
 laptop:
   provider: openai-compatible
   base_url: http://localhost:11434/v1
@@ -146,11 +150,26 @@ workspace.
 ## Layout
 
 ```
-runner/        the runner: a Python package (Strands), its tests, and later its image.
+runner/        the runner: a Python package (Strands), its tests, and its image (Dockerfile).
                Never names a specific task or model
 models.yaml    every model a task can use, and where it runs
 tasks/hello/   the platform's smoke test; real tasks live in workflow repos
+infra/         Terragrunt. modules/: one AWS building block each. live/<group>/<unit>/: one
+               instance of a module. Today: live/registry/runner, the runner image's registry
 ```
+
+Every commit on main gets a runner image in ECR, `self-hosted-ai-runner:<commit>`, built for
+x86 and ARM (the `images` workflow). It runs the same way locally:
+
+```bash
+docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
+  -e AWS_REGION=us-east-2 -v "$PWD/work:/work" <registry>/self-hosted-ai-runner:<commit> \
+  /app/tasks/hello --model nova-lite --workspace /work
+```
+
+(`eval "$(aws configure export-credentials --format env)"` puts your session in those
+variables.) Infrastructure changes get a plan comment on pull requests and apply from main
+after approval (`infra-production`); a daily drift check fails if AWS differs from main.
 
 ## Roadmap
 
@@ -158,10 +177,10 @@ Each step is small and ends with something verified. Some are pull requests to e
 (marked *eks-platform*) or a workflow repo (marked *workflow*).
 
 1. **One task, one model, on your machine.** Done: on Bedrock (Amazon Nova) and on an open
-   model through Ollama, with a local workspace; Claude on Bedrock once its access is active.
+   model through Ollama, with a local workspace; Claude on Bedrock once the account can use it.
 
-2. **The runner image.** Built per commit, pushed to an ECR repository: this repo's first
-   Terraform, and its CI roles in personal-infra.
+2. **The runner image.** Built per commit and pushed to ECR; its registry is this repo's first
+   Terraform, applied by CI with its roles from personal-infra.
 
 3. **The first workflow repo** (*workflow*). Its CI roles in personal-infra, its bucket and pod
    role, and the hello task against its S3 bucket, run locally.
@@ -201,8 +220,9 @@ image (Ubuntu, AWS CLI, [mise](https://mise.jdx.dev)) plus the tools listed in
 
 Every pull request runs the org's shared security scan: leaked secrets (gitleaks),
 vulnerable dependencies (Trivy), workflow problems (actionlint) and infrastructure
-misconfigurations such as in the dev container's Dockerfile (Checkov). It also runs the
+misconfigurations such as in the Dockerfiles and Terraform (Checkov). It also runs the
 runner's lint, format check and tests (`cd runner && uv run pytest`), which load every task
-and model in the repo.
+and model in the repo, Terraform and Terragrunt formatting, and a Terragrunt plan when
+`infra/` changes.
 
 `pre-commit install` adds the same secret check to every local commit.

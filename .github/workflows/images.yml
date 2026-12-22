@@ -1,0 +1,91 @@
+name: images
+
+# Every commit on main gets a runner image, tagged with the commit: workflow images build FROM
+# a tag, so they say exactly which runner, tools and model catalog they run. The image is built
+# when its inputs changed since the previous commit; otherwise the previous commit's image is
+# tagged again, which takes seconds. Images are multi-architecture (x86 and ARM), so they run on
+# the cluster's Graviton nodes and on a local machine alike.
+# Runs in the `images` environment, whose role (personal-infra) may only push to this repo's
+# registries; IMAGES_ROLE_ARN and REGISTRY are that environment's secrets.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: images
+    permissions:
+      contents: read
+      id-token: write # to sign in to AWS as the images role
+    strategy:
+      matrix:
+        include:
+          # inputs: what goes into the image (its COPY sources) and how it's built
+          - image: runner
+            inputs: runner models.yaml tasks .dockerignore .github/workflows/images.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to compare with the previous commit
+
+      # Builds the ARM image on this x86 runner, emulated.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.IMAGES_ROLE_ARN }}
+          aws-region: us-east-2
+          role-session-name: gha-images-${{ github.run_id }}-${{ github.run_attempt }}
+          mask-aws-account-id: true
+
+      # Built from the repo root (so models.yaml and the smoke-test task are baked in), for x86
+      # and ARM: one index plus an image per platform. No provenance or SBOM attestations, which
+      # would add more manifests to the registry.
+      - name: Build, or tag again, ${{ matrix.image }}
+        env:
+          REGISTRY: ${{ secrets.REGISTRY }}
+          IMAGE: ${{ matrix.image }}
+          INPUTS: ${{ matrix.inputs }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          repository="self-hosted-ai-$IMAGE"
+          has_tag() {
+            [ "$(aws ecr batch-get-image --repository-name "$repository" --image-ids imageTag="$1" \
+              --query 'length(images)' --output text)" != "0" ]
+          }
+          if has_tag "$GITHUB_SHA"; then
+            echo "$repository:$GITHUB_SHA is already pushed."
+            exit 0
+          fi
+          # shellcheck disable=SC2086 # INPUTS is a list of paths
+          if [ -n "${BEFORE:-}" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+            && git diff --quiet "$BEFORE" "$GITHUB_SHA" -- $INPUTS && has_tag "$BEFORE"; then
+            # The index's own manifest and media type, so the new tag points at the same index.
+            image="$(aws ecr batch-get-image --repository-name "$repository" --image-ids imageTag="$BEFORE" \
+              --accepted-media-types application/vnd.oci.image.index.v1+json \
+                application/vnd.docker.distribution.manifest.list.v2+json \
+                application/vnd.oci.image.manifest.v1+json \
+                application/vnd.docker.distribution.manifest.v2+json \
+              --query 'images[0]' --output json)"
+            aws ecr put-image --repository-name "$repository" --image-tag "$GITHUB_SHA" \
+              --image-manifest "$(jq -r .imageManifest <<< "$image")" \
+              --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null
+            echo "Tagged $repository:$BEFORE as $GITHUB_SHA (inputs unchanged)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          docker buildx build --quiet --push --platform linux/amd64,linux/arm64 \
+            --provenance=false --sbom=false --file "$IMAGE/Dockerfile" --tag "$REGISTRY/$repository:$GITHUB_SHA" .
+          echo "Built and pushed $repository:$GITHUB_SHA (linux/amd64, linux/arm64)" >> "$GITHUB_STEP_SUMMARY"
