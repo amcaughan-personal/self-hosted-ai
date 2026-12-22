@@ -55,19 +55,42 @@ Then `ai` works from any folder. OpenCode is on the PATH inside this repo; for e
 - **This laptop:** `servers/ollama.sh up` runs [Ollama](https://ollama.com) in Docker. On a CPU,
   a small task takes seconds, but a coding agent takes minutes per change: it sends about 10,000
   tokens of instructions before your question.
+- **A rented GPU:** `servers/gpu.sh up`; see below.
+
+## The rented GPU
+
+`servers/gpu.sh up` starts an AWS machine with a 24 GB GPU (`g6.xlarge`, about $0.80 an hour)
+running [vLLM](https://docs.vllm.ai), and connects to it. It takes about 10 minutes to be ready.
+
+```bash
+servers/gpu.sh up --hours 2      # rent it for at most 2 hours (default 4), and connect
+ai opencode --model gpt-oss-20b --on gpu      # in another terminal
+servers/gpu.sh extend 3          # 3 more hours, up to 12 from now
+servers/gpu.sh down              # delete it now
+```
+
+It can't be forgotten about. Whichever comes first deletes it:
+
+- **The deadline** is a timer in AWS, so it works even if the machine is broken or your computer is
+  off. If the timer can't be set, `up` deletes the machine straight away.
+- **30 minutes without use**, checked by the machine itself.
+
+It has no open ports. The connection is an AWS Session Manager tunnel, which needs an AWS session
+and [its plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
+Nothing on the machine is kept: each one downloads the model again.
+
+`servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
+its own NVIDIA GPU (24 GB), run it directly: it's the same `gpu` backend.
 
 ## Adding things
 
-**A backend** is an entry in `models.yaml`. For example, a company's API, or a GPU machine running
-vLLM:
+**A backend** is an entry in `models.yaml`. For example, a company's API:
 
 ```yaml
 backends:
   some-company:
     base_url: https://api.example.com/v1
     key: {env: SOME_COMPANY_API_KEY}
-  gpu:
-    base_url: http://localhost:8000/v1
 ```
 
 **A model** is an entry with its name on each backend that has it. On Bedrock, the leading open
@@ -157,9 +180,11 @@ permission to invoke the models.
 models.yaml    backends, models, and which has which
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
-servers/       model servers to run yourself. Today: ollama.sh, the `laptop` backend
+servers/       model servers to run yourself: ollama.sh (the `laptop` backend), vllm.sh (`gpu`), and
+               gpu.sh, which rents a machine to run vllm.sh on
 tasks/         tasks, with what they should produce, for the runner and the drill
-infra/         Terragrunt. live/registry/runner: the image's registry
+infra/         Terragrunt. live/registry/runner: the image's registry. live/gpu: what a rented GPU
+               machine starts from (its settings and roles; the machine itself is gpu.sh's)
 ```
 
 Infrastructure changes get a plan comment on pull requests and apply from main after approval
@@ -167,12 +192,11 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 
 ## Roadmap
 
-1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock and on this laptop.
+1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this laptop and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
    per run.
-3. **A rented GPU.** vLLM in a container on an EC2 GPU instance, as the `gpu` backend: reached
-   through a tunnel, with no open ports, and shut down when idle. The same container is what a GPU
-   at home would run. Copies of the weights kept in S3.
+3. **A rented GPU.** Built: `servers/gpu.sh`. Still to come: keeping the model in S3 so that it
+   starts sooner, and bigger models on bigger machines.
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on
    Bedrock, then with a model server beside the task in the same pod, on a GPU node that exists
    only while it runs.

@@ -1,0 +1,135 @@
+"""servers/gpu.sh against a fake `aws`: no rented machine may be left without a deadline."""
+
+import json
+import os
+import subprocess
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).parents[2] / "servers" / "gpu.sh"
+
+# Keeps the machine and its timer as files, and logs each call. FAIL names an action that fails.
+FAKE_AWS = """#!/usr/bin/env bash
+echo "$1 $2" >>"$STATE/calls"
+arg() { while [ $# -gt 1 ]; do [ "$1" = "$name" ] && echo "$2"; shift; done; }
+if [ "$2" = "${FAIL:-}" ]; then echo "${ERROR:-AccessDenied}" >&2; exit 1; fi
+case "$2" in
+  describe-instances) cat "$STATE/machine" 2>/dev/null || true ;;
+  describe-subnets) printf 'subnet-a\\tsubnet-b\\n' ;;
+  run-instances) echo i-0abc | tee "$STATE/machine" ;;
+  terminate-instances) rm "$STATE/machine" ;;
+  get-caller-identity) echo 123456789012 ;;
+  list-schedules) [ ! -f "$STATE/timer" ] || echo self-hosted-ai-gpu-stop ;;
+  get-schedule) cat "$STATE/timer" ;;
+  create-schedule | update-schedule)
+    name=--target arg "$@" >"$STATE/target"
+    printf '%s\\t%s\\n' "$(name=--schedule-expression arg "$@")" "$(cat "$STATE/target")" >"$STATE/timer" ;;
+  delete-schedule) rm "$STATE/timer" ;;
+  start-session) rm -f "$STATE/machine" ;; # so that `connect` ends
+esac
+"""
+
+
+@pytest.fixture
+def gpu(tmp_path):
+    for name, content in {
+        "aws": FAKE_AWS,
+        "session-manager-plugin": "#!/bin/sh\n",
+        "sleep": "#!/bin/sh\nexec /bin/sleep 0.05\n",
+        "curl": "#!/bin/sh\nexit 1\n",
+    }.items():
+        (tmp_path / name).write_text(content)
+        (tmp_path / name).chmod(0o755)
+
+    def run(*args, **env):
+        path = f"{tmp_path}:{os.environ['PATH']}"
+        return subprocess.run(
+            [SCRIPT, *args],
+            env=os.environ | {"PATH": path, "STATE": str(tmp_path)} | env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+
+    return run
+
+
+def running(tmp_path):
+    (tmp_path / "machine").write_text("i-0abc\n")
+
+
+def calls(tmp_path):
+    return (tmp_path / "calls").read_text() if (tmp_path / "calls").exists() else ""
+
+
+def hours_left(tmp_path):
+    expression = (tmp_path / "timer").read_text().split("\t")[0]
+    deadline = datetime.strptime(expression, "at(%Y-%m-%dT%H:%M:%S)").replace(tzinfo=UTC)
+    return (deadline.timestamp() - time.time()) / 3600
+
+
+def test_up_sets_a_deadline_for_that_machine(gpu, tmp_path):
+    result = gpu("up", "--hours", "2")
+    assert "at most $1.60 for 2 h" in result.stdout
+    assert hours_left(tmp_path) == pytest.approx(2, abs=0.05)
+    target = json.loads((tmp_path / "target").read_text())
+    assert json.loads(target["Input"]) == {"InstanceIds": ["i-0abc"]}
+    assert target["RoleArn"] == "arn:aws:iam::123456789012:role/self-hosted-ai-gpu-stop"
+
+
+@pytest.mark.parametrize("action", ["create-schedule", "list-schedules", "get-caller-identity"])
+def test_a_machine_whose_deadline_cant_be_set_is_deleted(gpu, tmp_path, action):
+    assert gpu("up", FAIL=action).returncode != 0
+    assert "ec2 terminate-instances" in calls(tmp_path)
+    assert not (tmp_path / "machine").exists()
+
+
+def test_up_tries_each_data_centre_only_when_one_is_full(gpu, tmp_path):
+    result = gpu("up", FAIL="run-instances", ERROR="InsufficientInstanceCapacity")
+    assert "no free GPU machine" in result.stderr
+    assert calls(tmp_path).count("run-instances") == 2
+    gpu("up", FAIL="run-instances")
+    assert calls(tmp_path).count("run-instances") == 3
+
+
+def test_only_one_machine_at_a_time(gpu, tmp_path):
+    running(tmp_path)
+    assert "already running" in gpu("up").stderr
+    assert "run-instances" not in calls(tmp_path)
+    assert (tmp_path / "machine").exists()
+
+
+def test_extend_adds_to_the_deadline(gpu, tmp_path):
+    running(tmp_path)
+    gpu("extend", "2")
+    assert "at most $2.40 more" in gpu("extend", "3").stdout
+    assert hours_left(tmp_path) == pytest.approx(5, abs=0.05)
+    assert "more than 12 hours" in gpu("extend", "8").stderr
+    assert hours_left(tmp_path) == pytest.approx(5, abs=0.05)
+
+
+def test_an_earlier_machines_timer_doesnt_count(gpu, tmp_path):
+    running(tmp_path)
+    gpu("extend", "9")
+    (tmp_path / "machine").write_text("i-0def\n")
+    assert "WITHOUT a deadline" in gpu("status").stderr
+    gpu("extend", "1")
+    assert hours_left(tmp_path) == pytest.approx(1, abs=0.05)
+    assert "is running until" in gpu("status").stdout
+
+
+def test_down_deletes_the_machine_and_its_timer(gpu, tmp_path):
+    running(tmp_path)
+    gpu("extend", "1")
+    assert gpu("down").returncode == 0
+    assert not (tmp_path / "machine").exists()
+    assert not (tmp_path / "timer").exists()
+
+
+@pytest.mark.parametrize("hours", ["0", "13", "1.5", "-1", "two", ""])
+def test_hours_are_checked_before_anything_starts(gpu, tmp_path, hours):
+    assert "whole number from 1 to 12" in gpu("up", "--hours", hours).stderr
+    assert calls(tmp_path) == ""
