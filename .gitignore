@@ -9,3 +9,4 @@ work/
 .terraform/
 .terragrunt-cache/
 *.tfplan
+__pycache__/

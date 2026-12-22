@@ -82,6 +82,23 @@ Nothing on the machine is kept: each one downloads the model again.
 `servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
 its own NVIDIA GPU (24 GB), run it directly: it's the same `gpu` backend.
 
+## Saved models
+
+Open models can be withdrawn, so the ones worth keeping are copied to a private S3 bucket.
+`servers/saved-models.txt` lists them, each at an exact version, with the server that runs them.
+
+```bash
+servers/models.sh save kimi-k3.1-pro     # copy one in, with a small rented machine
+servers/models.sh list                   # what's saved
+```
+
+Each file is kept only if it matches its publisher's checksum. Models too big to run here are
+`frozen` (S3 Glacier Deep Archive): about $1 a month per 1,000 GB, but reading one takes 12 to 48
+hours and costs extra, and it's billed for at least 180 days even if deleted sooner.
+
+For a copy that doesn't depend on AWS either, on an external drive:
+`servers/save_model.py <source from the list> /mnt/drive/<name>`. It needs only Python.
+
 ## Adding things
 
 **A backend** is an entry in `models.yaml`. For example, a company's API:
@@ -181,10 +198,11 @@ models.yaml    backends, models, and which has which
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
 servers/       model servers to run yourself: ollama.sh (the `laptop` backend), vllm.sh (`gpu`), and
-               gpu.sh, which rents a machine to run vllm.sh on
+               gpu.sh, which rents a machine to run vllm.sh on. models.sh keeps copies of models
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/gpu: what a rented GPU
-               machine starts from (its settings and roles; the machine itself is gpu.sh's)
+               machine starts from (its settings and roles; the machine itself is gpu.sh's).
+               live/models: the bucket of saved models
 ```
 
 Infrastructure changes get a plan comment on pull requests and apply from main after approval
@@ -195,8 +213,8 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this laptop and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
    per run.
-3. **A rented GPU.** Built: `servers/gpu.sh`. Still to come: keeping the model in S3 so that it
-   starts sooner, and bigger models on bigger machines.
+3. **A rented GPU.** Built: `servers/gpu.sh`. Still to come: starting from
+   the saved copy of a model, and bigger models on bigger machines.
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on
    Bedrock, then with a model server beside the task in the same pod, on a GPU node that exists
    only while it runs.

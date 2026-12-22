@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # What a rented GPU machine runs when it first starts, as root. gpu.sh sends it, with vllm.sh
 # already saved as /opt/vllm.sh. Its output is in /var/log/cloud-init-output.log.
 
