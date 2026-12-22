@@ -5,7 +5,7 @@ description = "Runs one task with one model: a Strands agent, a prompt and the t
 requires-python = ">=3.14"
 dependencies = [
     "pyyaml>=6.0.5",
-    "strands-agents[openai]>=1.69.0",
+    "strands-agents[openai]>=1.70.0",
 ]
 
 [dependency-groups]
