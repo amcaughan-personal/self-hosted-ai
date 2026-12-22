@@ -27,7 +27,7 @@ updates:
   - package-ecosystem: uv
     multi-ecosystem-group: dependencies
     patterns: ["*"]
-    directory: /runner
+    directories: [/connect, /runner]
     cooldown:
       default-days: 7
   - package-ecosystem: docker
