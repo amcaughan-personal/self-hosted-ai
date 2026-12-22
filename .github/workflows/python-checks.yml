@@ -12,6 +12,6 @@ permissions:
 
 jobs:
   runner:
-    uses: amcaughan-personal/shared-workflows/.github/workflows/python-checks.yml@9675aefc76407c0bfe39e2020aa6e2d08fde221c # v2.9.0
+    uses: amcaughan-personal/shared-workflows/.github/workflows/python-checks.yml@f37823e61007294197860a5c8aac48acc257bcc3 # v2.10.0
     with:
       working_directory: runner
