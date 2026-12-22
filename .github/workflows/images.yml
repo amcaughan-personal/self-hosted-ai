@@ -62,8 +62,11 @@ jobs:
           set -euo pipefail
           repository="self-hosted-ai-$IMAGE"
           has_tag() {
-            [ "$(aws ecr batch-get-image --repository-name "$repository" --image-ids imageTag="$1" \
-              --query 'length(images)' --output text)" != "0" ]
+            local count
+            # A failed call stops the run; it doesn't say whether the tag exists.
+            count="$(aws ecr batch-get-image --repository-name "$repository" --image-ids imageTag="$1" \
+              --query 'length(images)' --output text)" || exit 1
+            [ "$count" != "0" ]
           }
           if has_tag "$GITHUB_SHA"; then
             echo "$repository:$GITHUB_SHA is already pushed."
