@@ -39,7 +39,7 @@ def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
 
 
 def makes(catalog: dict[str, Any], model: str) -> str:
-    """What a model makes: text, images, speech or video."""
+    """What a model makes: text, images, speech, video or transcripts."""
     return catalog["models"].get(model, {}).get("makes", "text")
 
 

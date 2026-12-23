@@ -1,5 +1,5 @@
-"""What can be done with a model that makes pictures, speech or video. Each model's `does` lists the
-ones it can do. The menu, and the commands' own choice of model, come from that."""
+"""What can be done with a model that doesn't make text. Each model's `does` lists the ones it can do.
+The menu, and the commands' own choice of model, come from that."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +26,7 @@ ACTIONS = [  # the first that a model can do is its usual one
     Action("copy-voice", "speech", "Copy the voice in a recording", "What should it say?", "recording"),
     Action("new", "video", "Make a new one", "What should happen in it?"),
     Action("animate", "video", "Bring a picture to life", "What should happen in it?", "picture"),
+    Action("new", "transcripts", "Write down what's said", "", "recording"),
 ]
 NAMES = {action.name for action in ACTIONS}
 

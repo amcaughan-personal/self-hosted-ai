@@ -37,7 +37,11 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise ValueError("the menu needs a terminal (`ai help` lists the commands)")
     kinds = [kind for kind in KINDS if any(makes(catalog, name) == kind[0] for name in catalog["models"])]
-    active = list(dict.fromkeys(running(catalog)))
+    active = [  # not one that this menu has nothing for
+        found
+        for found in dict.fromkeys(running(catalog))
+        if makes(catalog, found[0]) in [kind[0] for kind in KINDS]
+    ]
     titles = [title for _, title, _ in kinds]
     titles += [f"Carry on with {name}, running on {place}" for name, place in active]
     at = len(kinds) if active else 0

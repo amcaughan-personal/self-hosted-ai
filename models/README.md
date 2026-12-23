@@ -5,7 +5,7 @@ Each model has a folder here, named after it:
 | File | What it's for |
 |---|---|
 | `model.toml` | everything about the model (below) |
-| `Dockerfile` | the server that runs it, with its options, if we can run it on a GPU of our own |
+| `Dockerfile` | the server that runs it, with its options, if we can run it ourselves |
 | `prompt.md` | how to write its prompts, if it has a `writer` |
 
 Other files are for the Dockerfile to copy in.
@@ -21,7 +21,7 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 ## `model.toml`
 
 - `about`: a few words to choose it by.
-- `makes`: `images`, `speech` or `video`, if it doesn't write text.
+- `makes`: `images`, `speech`, `video` or `transcripts`, if it doesn't write text.
 - `default`: `true` for the one to use when `--model` isn't given. One for each thing that models make.
 - `ids`: what each backend that has it calls it. The first is used when `--on` isn't given. A model with
   `serve` is also on `ec2`, and on `local` if this computer has a big enough GPU.
@@ -45,10 +45,12 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
   answer = "refined_prompt"  # where the finished prompt is in the JSON that it answers with
   ```
 
-For one that we can run on a GPU of our own:
+For one that we can run ourselves:
 
 - `source`: where it comes from, at an exact version: a Hugging Face `model@commit`.
-- `serve`: the GPU memory and ordinary memory it needs, in GB.
+- `serve`: the GPU memory (`gpu_memory`) and ordinary memory (`memory`) it needs, in GB. `server` is the script in
+  `servers/` that runs it: `vllm` if it isn't given, or `container` for a small one whose `Dockerfile` is its
+  whole server. That one runs only on this computer.
 - `saved`: keep our own copy, for a model that might be withdrawn (`servers/models.sh save <model>`).
   `ready`, or `frozen`, which is far cheaper but takes 12 to 48 hours to read and is billed for at least
   180 days. Without this, it's downloaded from its source each time.

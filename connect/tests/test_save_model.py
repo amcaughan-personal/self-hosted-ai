@@ -100,10 +100,12 @@ def test_another_version_of_the_same_size_is_replaced(hub, tmp_path):
     assert (tmp_path / "weights.bin").read_bytes() == WEIGHTS
 
 
-def test_every_server_is_listed_to_be_saved():
+def test_every_server_for_a_gpu_is_listed_to_be_saved():
     repo = Path(__file__).parents[2]
     archive = tomllib.loads((repo / "config.toml").read_text())["archive"].values()
     for file in repo.glob("models/*/Dockerfile"):
+        if "server" in tomllib.loads((file.parent / "model.toml").read_text())["serve"]:
+            continue  # it's built from its source
         [image] = re.findall(r"^FROM (\S+)", file.read_text(), re.MULTILINE)
         assert f"docker:{image}" in [entry["source"] for entry in archive], file
 

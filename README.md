@@ -66,8 +66,8 @@ If it isn't running, `ai` says what a machine costs and asks before renting one.
 ai local up gpt-oss-20b -- opencode     # ai local down stops it
 ```
 
-This needs Docker. Without a big NVIDIA GPU it's slow, and `gpt-oss-20b` is the only one here that fits. With
-one, `ai models` shows which others can run on `local`. They also need the
+This needs Docker. Without a big NVIDIA GPU it's slow, and `gpt-oss-20b` is the only one here for text that
+fits. With one, `ai models` shows which others can run on `local`. They also need the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 
 ### Choose from a menu
@@ -163,6 +163,18 @@ moves, and how the camera moves, not only what's there.
 Some video models only understand a detailed scene plan. Give one a `writer` in its `model.toml`, and that text
 model turns your sentence into the plan first.
 
+### Write down what's said
+
+```bash
+ai transcribe meeting.mp3 > meeting.txt
+ai transcribe holiday.mp4 --subtitles > holiday.srt
+```
+
+This runs on this computer, without a GPU: nothing is sent anywhere or rented. It offers to start the
+model, which takes a few minutes the first time. After that, it takes about half as long as the recording
+plays, and at least 20 seconds. `--language en` saves it working out the language. Only one model runs on
+this computer at a time, so starting this stops another one. `ai local down` stops it.
+
 ### If something goes wrong
 
 | What you see | What to do |
@@ -194,7 +206,7 @@ Each part knows only the contract with the next, so any of them can be replaced:
   for it: the version, options, and anything else it needs. The machine that runs the model builds it.
 - **`config.toml`** says which backends exist. Agents and tasks never name one.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
-  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, speech and video, it's
+  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, speech, video and transcripts, it's
   OpenAI's APIs for those.)
   There is no gateway in between to run or secure.
 - **What builds up over time is plain files in git:** tasks here; skills in
@@ -210,7 +222,8 @@ What this gives up: features only one vendor's own API has, such as some kinds o
   start again with `ai opencode --continue --model ...`.
 - **This computer** (`local`): `ai local up <model>`. If it has an NVIDIA GPU with enough memory for
   the model, that runs the same server as a rented machine. Otherwise it runs a compressed copy in
-  [Ollama](https://ollama.com), for the models that name one. On a CPU, a small task takes seconds,
+  [Ollama](https://ollama.com), for the models that name one. A small model can have a server of its own
+  that needs no GPU, like `whisper-large-v3-turbo`. On a CPU, a small task takes seconds,
   but a coding agent takes minutes per change: it sends about 10,000 tokens of instructions before
   your question.
 - **A rented GPU** (`ec2`): `ai ec2 up <model>`; see below.
@@ -307,6 +320,9 @@ it on Bedrock yet.
 **A model that's only for you** goes in `models/` too, hidden from git:
 `echo '*' > models/<name>/.gitignore`. A backend that's only for you goes in `~/.config/ai/config.toml`,
 in the same format as `config.toml`. Yours wins if both use the same name.
+
+**A small model for this computer**, which isn't for text or isn't in Ollama, needs a `source`, `server = "container"`
+under `serve`, and a `Dockerfile` that is its whole server (see `servers/container.sh`).
 
 **A model for the rented GPU** also needs:
 
@@ -409,7 +425,7 @@ config.toml    the backends
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
 servers/       what starts a model's server: vllm.sh, on a rented machine or this one, and
-               ollama.sh, on this one without a GPU. models.sh keeps copies of models
+               ollama.sh and container.sh, on this one without a GPU. models.sh keeps copies of models
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/gpu: what a rented GPU
                machine starts from (its settings and roles; the machine itself is `ai ec2`'s).
