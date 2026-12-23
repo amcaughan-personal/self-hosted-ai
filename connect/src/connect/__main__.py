@@ -273,10 +273,11 @@ def _video(
 def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, start: Path | None) -> str:
     """The prompt that this video model needs, written by the text model it names."""
     entry = catalog["models"][model]
-    connection = resolve(catalog, entry["writer"])
-    rules = (entry["folder"] / "prompt.md").read_text()
+    how = entry["writer"]
+    connection = resolve(catalog, how["model"], how["on"])
+    rules = (entry["folder"] / how["rules"]).read_text()
     print(f"Planning the scene with {connection.model} on {connection.backend}...", file=sys.stderr)
-    return writer.write(connection, rules, idea, seconds or entry["settings"]["seconds"], start)
+    return writer.write(connection, how, rules, idea, seconds or entry["settings"]["seconds"], start)
 
 
 def _picture(name: str | None, output: Path) -> Path | None:

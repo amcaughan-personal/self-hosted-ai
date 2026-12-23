@@ -161,7 +161,13 @@ PLANNED = CATALOG | {
         "planner": CATALOG["models"]["director"]
         | {
             "ids": {"ec2": "p1"},
-            "writer": "talker",
+            "writer": {
+                "model": "talker",
+                "on": "ec2",
+                "rules": "prompt.md",
+                "send": {"original_prompt": "prompt", "duration_sec": "seconds"},
+                "answer": "refined_prompt",
+            },
             "settings": {"seconds": 5, "fps": 24, "num_frames": 121},
         },
     }
