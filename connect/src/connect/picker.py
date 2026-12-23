@@ -11,6 +11,8 @@ import termios
 import textwrap
 import tty
 
+from connect.progress import DOT
+
 KEYS = {
     b"\x1b[A": "up", b"\x1bOA": "up", b"k": "up",
     b"\x1b[B": "down", b"\x1bOB": "down", b"j": "down",
@@ -52,7 +54,7 @@ def pick(title: str, options: list[Row], at: int = 0) -> int | None:
         termios.tcsetattr(terminal, termios.TCSADRAIN, before)
         sys.stderr.write(CLOSE)
         sys.stderr.flush()
-    print(f"{title} {rows[at][0]}", file=sys.stderr)
+    print(f"{DOT} {title} \x1b[1m{rows[at][0]}\x1b[0m", file=sys.stderr)
     return at
 
 

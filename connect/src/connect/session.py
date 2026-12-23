@@ -8,9 +8,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from connect.actions import ACTIONS, can
+from connect.actions import ACTIONS, Action, can
 from connect.catalog import makes
-from connect.menu import KINDS, begin_with, which_model
+from connect.menu import KINDS, begin_with, typed, which_model
 from connect.picker import pick
 from connect.where import PLACES, price, so_far
 
@@ -34,35 +34,37 @@ class Session:
     last: Path | None = None  # what was made last
 
     def __post_init__(self) -> None:
-        able = can(self.catalog, self.model)
+        models = [name for name in self.catalog["models"] if makes(self.catalog, name) == self.kind]
+        self.able = {name: can(self.catalog, name) for name in models}
+        able = self.able[self.model]
         self.actions = {a.name: a for a in ACTIONS if a.kind == self.kind and a.name in able}
         self.choices = self.catalog["models"][self.model].get("choices", {})
 
     def run(self) -> None:
         """Until the user leaves. Starts with `prompt`, if there is one."""
-        print(self._about(), file=sys.stderr)
+        print(f"{self.model} on {self.place}", file=sys.stderr)
         if self.prompt:
             self._make()
-        self._help()
         while True:
             try:
-                said = input("\n> ").strip()
+                said = typed(f"{self.actions[self.how].question}  (/ to do something else)")
+                with suppress(KeyboardInterrupt):
+                    self._do(said)
             except EOFError, KeyboardInterrupt:
                 print(file=sys.stderr)
                 break
-            if said in ("/quit", "/q"):
-                break
-            if said:
-                with suppress(KeyboardInterrupt):
-                    self._do(said)
         self._leave()
 
     def _do(self, said: str) -> None:
         name, _, rest = said[1:].partition(" ")
         rest = rest.strip()
+        if not said:
+            return
         if not said.startswith("/"):
             self.prompt = said
             self._make()
+        elif name in ("quit", "q"):
+            raise EOFError
         elif name == "again" and self.prompt:
             if self.before and self.start:  # from what the last one began with, not from the last one
                 self.start = self.before.pop()
@@ -85,19 +87,39 @@ class Session:
                 self.chosen[name] = rest or options[row or 0]
                 print(f"{name}: {self.chosen[name]}", file=sys.stderr)
         else:
-            self._help()
+            self._more()
+
+    def _more(self) -> None:
+        """Everything else that this model can do now, as a list. Each can also be typed."""
+        rows = [("/again", "Make the last one again, a little different")] if self.prompt else []
+        rows += [("/undo", "Go back one")] if self.before else []
+        rows += [("/from", "Start from something else")] if self.actions[self.how].needs else []
+        rows += [(f"/{name}", action.label) for name, action in self.actions.items() if name != self.how]
+        rows += [(f"/{name}", f"Choose the {name}{self._now(name)}") for name in self.choices]
+        rows += [("/model", "Change to another model")] if len(self.able) > 1 else []
+        rows += [("/quit", "Leave")]
+        row = pick("What would you like to do?", rows)
+        if row is not None:
+            self._do(rows[row][0])
+
+    def _now(self, choice: str) -> str:
+        usual = self.catalog["models"][self.model].get("settings", {}).get(choice)
+        value = self.chosen.get(choice, usual)
+        return f", now {value}" if value else ""
 
     def _begin(self, how: str) -> bool:
         """Switch to an action. Changing a picture begins with the last one made, without asking."""
-        needs, start = self.actions[how].needs, None
-        if needs:
-            last = self.last if how != self.how and self.kind == "images" else None
-            start = last or begin_with(self.output, needs)
-            if not start:
-                return False
+        needs = self.actions[how].needs
+        start = self._start_for(self.actions[how]) if needs else None
+        if needs and not start:
+            return False
         self.how, self.start, self.before = how, start, []
         print(f"{self.actions[how].label}{f': {start.name}' if start else ''}", file=sys.stderr)
         return True
+
+    def _start_for(self, action: Action) -> Path | None:
+        last = self.last if action.name != self.how and self.kind == "images" else None
+        return last or begin_with(self.output, action.needs)
 
     def _make(self) -> None:
         arguments = [self.prompt]
@@ -113,35 +135,31 @@ class Session:
             return
         if made:
             self.last = made[-1]
+            if cost := so_far(self.place):
+                print(f"  the machine so far: {cost}", file=sys.stderr)
             if self.start and self.kind == "images":  # so that the next request adds to this one
                 self.before.append(self.start)
                 self.start = self.last
 
-    def _help(self) -> None:
-        action = self.actions[self.how]
-        names = ["again", *(["undo"] if action.needs == "picture" and self.kind == "images" else [])]
-        names += ["from"] if action.needs else []
-        names += [name for name in self.actions if name != self.how]
-        names += [*self.choices, "model", "quit"]
-        print(f"\n{action.question}  Or: {'  '.join('/' + name for name in names)}", file=sys.stderr)
-
     def _switch(self) -> None:
-        """Carry on with another model, beginning with the last request. This becomes that session."""
-        models = {
-            name: can(self.catalog, name)[self.how]
-            for name in self.catalog["models"]
-            if makes(self.catalog, name) == self.kind and self.how in can(self.catalog, name)
-        }
-        models.pop(self.model)
+        """Carry on with another model. If it can do the same, that begins with the last request. This
+        becomes that session."""
+        models = {n: self.catalog["models"][n].get("about", "") for n in self.able if n != self.model}
         if not models:
-            print("No other model can do this.", file=sys.stderr)
+            print(f"There's no other model for {self.kind}.", file=sys.stderr)
             return
-        if not (found := which_model(models, self.catalog, None, [])):
+        if not (found := which_model(self.catalog, models)):
             return
         model, place = found
-        start = self.before[-1] if self.before else self.start
-        command = ["session", next(k[2] for k in KINDS if k[0] == self.kind), self.prompt]
-        command += ["--from", str(start), "--how", self.how] if start else []
+        how, prompt, start = self.how, self.prompt, self.before[-1] if self.before else self.start
+        if how not in self.able[model]:
+            action = next(a for a in ACTIONS if a.kind == self.kind and a.name in self.able[model])
+            print(f"{model} does something else: {action.label.lower()}", file=sys.stderr)
+            how, start = action.name, self._start_for(action) if action.needs else None
+            if (action.needs and not start) or not (prompt := typed(action.question)):
+                return
+        command = ["session", next(k[2] for k in KINDS if k[0] == self.kind), prompt]
+        command += ["--from", str(start), "--how", how] if start else []
         cost = price(self.catalog, model, place)
         if self.place == place and cost:  # a rented place runs one model at a time
             title = f"{model} needs its own machine ({cost}), ready in 5 to 20 minutes"
@@ -152,10 +170,6 @@ class Session:
             return
         self._leave()
         _become([*command, "--model", model, "--on", place])
-
-    def _about(self) -> str:
-        cost = so_far(self.place)
-        return f"{self.model} on {self.place}{f', {cost} so far' if cost else ''}"
 
     def _leave(self) -> None:
         """Nobody should forget that they're paying for a machine."""

@@ -87,10 +87,10 @@ Esc goes back and `q` leaves. It asks only about what your models can do.
 ```
 Which model?
 
-  glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now   big; cheaper than kimi for short tasks
-> kimi        bedrock        $4.40 in, $22.00 out/mil  ready now   the most capable
-  gpt-oss     this computer                            free, slow  small and weak: for testing
-  qwen4       rented (AWS)   $2.24 an hour             5-20 min    the best at code of those we run ourselves
+  glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now      big; cheaper than kimi for short tasks
+> kimi        bedrock        $4.40 in, $22.00 out/mil  ready now      the most capable
+  gpt-oss     this computer                            free, slow     small and weak: for testing
+  qwen4       rented (AWS)   $2.24 an hour             5-20 min wait  the best at code of those we run ourselves
 ```
 
 Each row is a model in one place, so one that runs in two has two rows. Then comes what it costs, and how soon
@@ -98,32 +98,47 @@ it's ready. `/mil` is per million tokens, and a session of those stops at a limi
 by the hour, and it asks before renting one. In a narrow window, what doesn't fit is shown under the list for the
 row you're on. OpenCode then opens in this folder.
 
-**To make a picture**, choose *Picture*, then *Make a new one*, then `z-image`, and say what you want:
+**To make a picture**, choose *Picture*, then `z-image`, then *Make a new one*, and say what you want:
 
 ```
-What should it show?
+• What would you like to do? Picture
+• Which model? z-image
+• What should it do? Make a new one
+• What should it show?
 > a red fox in snow
 The same without the menu:
   ai image 'a red fox in snow' --model z-image --on ec2
 ```
 
-It saves the picture in `~/ai-output`, says where, and stays open for the next one:
+It saves the picture in `~/ai-output`, says where, how long it took and what the rented machine has cost so far.
+Then it asks for the next one. Type what it should show, or `/` for what else this model can do:
 
 ```
-> a red fox asleep in snow          make another
-> /size 1280x720                    from now on, if the model lets you choose
-> /redraw an oil painting           redraw the last one. From here, each request starts from the last result
-> /undo                             go back one
-> /new a blue fox                   start afresh
-> /model                            the last request again, with another model that can do it
-> /quit                             it asks whether to delete the machine
+  /again    Make the last one again, a little different
+  /redraw   Redraw one in another style
+  /size     Choose the size
+  /model    Change to another model
+  /quit     Leave
 ```
 
-Those are for pictures. `/help` lists the ones for whatever you're making.
+You can also type those, with what you want: `/redraw an oil painting`. From there, each request starts from the
+last result, `/undo` goes back one, and `/new a blue fox` starts afresh.
 
-**To copy a voice, sing your lyrics, or start from a picture you have**, choose that under *How?*. It offers the
-last ones you made, or you can type where a file is, such as `~/Music/me.wav`. In Windows, `C:\Users\me\photo.png`
-is `/mnt/c/Users/me/photo.png` here.
+`/model` begins with your last request, if the other model can do it too. Another model needs its own machine, so
+it asks before replacing the one you have. Leaving asks whether to delete the machine.
+
+**To copy a voice, sing your lyrics, or start from a picture you have**, choose that under *What should it do?*.
+It offers the last ones you made, or you can type where a file is, such as `~/Music/me.wav`. In Windows,
+`C:\Users\me\photo.png` is `/mnt/c/Users/me/photo.png` here.
+
+**To use a model from another program**, choose *Only run it*. It's for those that run on this computer or a
+rented machine. Once it's ready, it shows the address and the model's name to give any program that can use
+OpenAI's API.
+
+[ComfyUI](https://docs.comfy.org/installation/system_requirements) is one. Copy
+[vLLM-Omni's nodes](https://github.com/vllm-project/vllm-omni/tree/v0.34.0/apps/ComfyUI-vLLM-Omni) into its
+`custom_nodes` folder and start it with `python main.py --cpu`: the rented machine does the work, so yours needs no
+GPU. Open an example under *Templates*, *vLLM-Omni*, and give its node that address and model.
 
 **To come back to a model that's still running**, open the menu again: *Carry on with z-image, running on ec2*
 is already selected.

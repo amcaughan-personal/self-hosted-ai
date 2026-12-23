@@ -4,13 +4,15 @@ command, which then runs: an agent, or a session (session.py)."""
 import readline  # noqa: F401  (makes the arrow keys work in input())
 import shlex
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from connect.actions import ACTIONS, can
 from connect.catalog import makes, short_name
 from connect.picker import pick
-from connect.where import about, places, price, running
+from connect.progress import DOT, working
+from connect.where import PLACES, about, places, price, running
 
 Place = tuple[str, str]  # a model, and the backend it's on
 KINDS = [  # what a model makes, how the menu puts it, and its command
@@ -32,21 +34,18 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise ValueError("the menu needs a terminal (`ai help` lists the commands)")
     kinds = [kind for kind in KINDS if any(makes(catalog, name) == kind[0] for name in catalog["models"])]
-    active = [  # not one that this menu has nothing for
-        found
-        for found in dict.fromkeys(running(catalog))
-        if makes(catalog, found[0]) in [kind[0] for kind in KINDS]
-    ]
+    with working("Looking for what's running"):
+        found = dict.fromkeys(running(catalog))
+    active = [each for each in found if makes(catalog, each[0]) in [kind[0] for kind in KINDS]]
     titles = [title for _, title, _ in kinds]
     titles += [f"Carry on with {short_name(catalog, name)}, running on {place}" for name, place in active]
     at = len(kinds) if active else 0
     try:
         while (at := pick("What would you like to do?", titles, at)) is not None:
-            only = active[at - len(kinds)] if at >= len(kinds) else None
-            kind = next(k for k in KINDS if k[0] == makes(catalog, only[0])) if only else kinds[at]
-            chosen = _text(catalog, only, active) if kind[0] == "text" else None
-            if kind[0] != "text":
-                chosen = _make(catalog, output, kind[0], kind[2], only, active)
+            if at >= len(kinds):
+                chosen = _use(catalog, output, *active[at - len(kinds)])
+            else:
+                chosen = _with_a_model(catalog, output, kinds[at][0], active)
             if chosen:
                 return chosen
     except KeyboardInterrupt, EOFError:
@@ -54,38 +53,50 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
     return []
 
 
-def _text(catalog: dict[str, Any], only: Place | None, active: list[Place]) -> list[str] | None:
-    models = {name: catalog["models"][name].get("about", "") for name in catalog["models"]}
-    found = which_model(
-        {n: about for n, about in models.items() if makes(catalog, n) == "text"}, catalog, only, active
-    )
-    return ["opencode", "--model", found[0], "--on", found[1]] if found else None
+def _with_a_model(catalog: dict[str, Any], output: Path, kind: str, active: list[Place]) -> list[str] | None:
+    models = {
+        n: entry.get("about", "") for n, entry in catalog["models"].items() if makes(catalog, n) == kind
+    }
+    is_a_choice = sum(len(places(catalog, name)) for name in models) > 1
+    while found := which_model(catalog, models, active):
+        chosen = _use(catalog, output, *found)
+        if chosen or not is_a_choice:
+            return chosen
+    return None
 
 
-def _make(
-    catalog: dict[str, Any], output: Path, kind: str, command: str, only: Place | None, active: list[Place]
-) -> list[str] | None:
-    """What to do, with what, by which model: each only if there's a choice."""
-    models = [only[0]] if only else [name for name in catalog["models"] if makes(catalog, name) == kind]
-    able = {a: {n: can(catalog, n)[a.name] for n in models if a.name in can(catalog, n)} for a in ACTIONS}
-    actions = [action for action in ACTIONS if action.kind == kind and able[action]]
-    row = pick("How?", [action.label for action in actions]) if len(actions) > 1 else 0
+def _use(catalog: dict[str, Any], output: Path, model: str, place: str) -> list[str] | None:
+    """What to do with a model: asked only if there's a choice. None to go back."""
+    kind, title, command = next(kind for kind in KINDS if kind[0] == makes(catalog, model))
+    able, known = can(catalog, model), catalog["models"][model].get("about")
+    actions = [action for action in ACTIONS if action.kind == kind and action.name in able]
+    # Its note about each, unless that only says what the list of models did.
+    rows = [(a.label, "" if able[a.name] == known else able[a.name]) for a in actions] or [(title, "")]
+    if place in PLACES:
+        rows.append(("Only run it, to use from other programs", ""))
+    row = pick("What should it do?", rows) if len(rows) > 1 else 0
+    where = ["--model", short_name(catalog, model), "--on", place]
     if row is None:
         return None
+    if place in PLACES and row == len(rows) - 1:
+        return ["serve", *where]
+    if not actions:
+        return [command, *where]
+
     action, start = actions[row], None
     if action.needs and not (start := begin_with(output, action.needs)):
         return None
-    if not (found := which_model(able[action], catalog, only, active)):
-        return None
-    prompt = input(f"{action.question}\n> ").strip()
-    if not prompt:
+    if not (prompt := typed(action.question)):
         return None
     given = [action.flag, str(start), "--how", action.name] if start else []
-    place = ["--model", short_name(catalog, found[0]), "--on", found[1]]
-    print(
-        f"The same without the menu:\n  ai {shlex.join([command, prompt, *given, *place])}\n", file=sys.stderr
-    )
-    return ["session", command, prompt, *given, *place]
+    same = shlex.join([command, prompt, *given, *where])
+    print(f"The same without the menu:\n  ai {same}\n", file=sys.stderr)
+    return ["session", command, prompt, *given, *where]
+
+
+def typed(question: str) -> str:
+    print(f"{DOT} {question}", file=sys.stderr)  # input() would garble the colour
+    return input("> ").strip()
 
 
 def begin_with(output: Path, needs: str) -> Path | None:
@@ -97,8 +108,8 @@ def begin_with(output: Path, needs: str) -> Path | None:
     if row is None or row < len(recent):
         return None if row is None else recent[row]
     where = "Which text file are they in?" if needs == "lyrics" else "Where is it?"
-    while typed := input(f"{where}\n> ").strip().strip("'\""):
-        path = Path(typed).expanduser()
+    while answer := typed(where).strip("'\""):
+        path = Path(answer).expanduser()
         if path.is_file():
             return path
         print(f"There's no {needs} at {path}", file=sys.stderr)
@@ -106,12 +117,10 @@ def begin_with(output: Path, needs: str) -> Path | None:
 
 
 def which_model(
-    models: dict[str, str], catalog: dict[str, Any], only: Place | None, active: list[Place]
+    catalog: dict[str, Any], models: dict[str, str], active: Sequence[Place] = ()
 ) -> Place | None:
     """Which model, and where. `models` has a few words about each."""
-    found = [
-        (name, place) for name in models for place in places(catalog, name) if only in (None, (name, place))
-    ]
+    found = [(name, place) for name in models for place in places(catalog, name)]
     found.sort(key=lambda each: each not in active)  # what's running needs no waiting
     rows = []
     for name, place in found:

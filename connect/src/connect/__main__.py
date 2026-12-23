@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
@@ -20,6 +20,7 @@ from connect.catalog import Connection, full_name, load_catalog, makes, served, 
 from connect.drill import connections, drill, find_tasks
 from connect.meter import metered
 from connect.place import ask
+from connect.progress import working
 from connect.serving import serving
 from connect.session import Session
 from connect.transcribe import transcribe
@@ -175,6 +176,13 @@ def main() -> None:
         except ValueError as error:
             sys.exit(f"ai: {error}")
         return
+    if command[0] == "serve":  # what the menu's "Only run it" ends in, so not in the help
+        try:
+            sys.exit(PLACES[args.on].offer(catalog, args.model, []))
+        except (ValueError, RuntimeError) as error:
+            sys.exit(f"ai: {error}")
+        except KeyboardInterrupt:
+            sys.exit(130)
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
     if make := (MAKERS | {"session": _session, "transcribe": _transcribe}).get(command[0]):
@@ -374,7 +382,9 @@ def _transcribe(
         "  Without a GPU, that's about half as long as the recording, and at least 20 seconds",
         file=sys.stderr,
     )
-    print(transcribe(connection, args.recording, args.language, args.subtitles))
+    with working("Working on it"):
+        text = transcribe(connection, args.recording, args.language, args.subtitles)
+    print(text)
 
 
 def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, start: Path | None) -> str:
@@ -387,7 +397,8 @@ def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, s
         f"Planning the scene with {short_name(catalog, connection.model)} on {connection.backend}...",
         file=sys.stderr,
     )
-    return writer.write(connection, how, rules, idea, seconds or entry["settings"]["seconds"], start)
+    with working("Working on it"):
+        return writer.write(connection, how, rules, idea, seconds or entry["settings"]["seconds"], start)
 
 
 def _picture(name: str | None, output: Path) -> Path | None:
@@ -432,10 +443,11 @@ def _maker(
     return connection
 
 
-def _show(made: Iterator[Path], folder: Path, about: Callable[[Path], str] = lambda _: "") -> list[Path]:
+def _show(made: Iterable[Path], folder: Path, about: Callable[[Path], str] = lambda _: "") -> list[Path]:
     """Only the files go to stdout, so that scripts can use them."""
     began, files = time.time(), []
-    for path in made:
+    waiting = iter(made)
+    while path := _next(waiting):
         files.append(path)
         print(path.resolve(), flush=True)
         print(f"  took {time.time() - began:.0f} s{about(path)}", file=sys.stderr)
@@ -444,6 +456,11 @@ def _show(made: Iterator[Path], folder: Path, about: Callable[[Path], str] = lam
         windows = subprocess.run(["wslpath", "-w", folder.resolve()], capture_output=True, text=True)
         print(f"In Windows: {windows.stdout.strip()}", file=sys.stderr)
     return files
+
+
+def _next(made: Iterator[Path]) -> Path | None:
+    with working("Working on it"):
+        return next(made, None)
 
 
 def _session(

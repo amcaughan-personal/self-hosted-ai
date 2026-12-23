@@ -58,8 +58,7 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
                 _up(catalog, args.model)
                 if agent:
                     return run_agent(agent, args.model, "local")
-                print(f"Ready. For example:\n  {example(catalog, args.model, 'local')}")
-                print(f"Or point any tool that speaks the OpenAI API at {address}. To stop it: ai local down")
+                _say_ready(catalog, args.model)
             case "status":
                 running = served(address)
                 print(f"Running at {address}: {', '.join(running)}" if running else "Nothing is running.")
@@ -76,10 +75,24 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
 
 def offer(catalog: dict[str, Any], model: str, command: list[str]) -> int:
     """Start the model if the user agrees, then run the command on it."""
+    if not command and model in served(catalog["backends"]["local"]["base_url"]):
+        _say_ready(catalog, model)
+        return 0
     if not ask(f"{model} isn't running on this computer. Start it? The first time, it's downloaded."):
         return 1
     _up(catalog, model)
-    return run_agent(command, model, "local")
+    if command:
+        return run_agent(command, model, "local")
+    _say_ready(catalog, model)
+    return 0
+
+
+def _say_ready(catalog: dict[str, Any], model: str) -> None:
+    address = catalog["backends"]["local"]["base_url"]
+    print(f"Ready. For example:\n  {example(catalog, model, 'local')}")
+    print("Or point any tool that speaks the OpenAI API at it (any API key will do):")
+    print(f"  address {address}, model {model}")
+    print("To stop it: ai local down")
 
 
 def fits(needs: dict[str, Any]) -> bool:
