@@ -191,6 +191,7 @@ ai ec2 up qwen3.8-27b -- opencode
 | `qwen3.8-27b` | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 | `qwen4-35b` | `g6e.2xlarge`, 48 GB GPU | $2.24 an hour |
 | `wan2.2-5b` (videos) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
+| `wan2.2-14b` (videos, slower and better) | `g6e.2xlarge`, 48 GB GPU, 64 GB memory | $2.24 an hour |
 | `z-image-turbo` (pictures) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 
 It takes about 10 minutes to be ready. Closing OpenCode leaves the machine running:

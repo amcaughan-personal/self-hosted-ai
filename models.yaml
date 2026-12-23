@@ -69,7 +69,24 @@ models:
     source: openbmb/VoxCPM2@7936080b41163874f38610f46f438e2c0757f9fd
     serve:
       gpu_memory: 24
-  # Makes videos, without sound: ai video
+  # Makes videos, without sound: ai video. Slow: a clip can take most of an hour.
+  wan2.2-14b:
+    makes: video
+    settings: # what its makers use
+      size: 1280x720 # 832x480 is about five times quicker
+      seconds: 5 # the longest it's made for
+      fps: 16
+      num_inference_steps: 40
+      guidance_scale: 4.0 # for the first part of the work, on the layout and movement
+      guidance_scale_2: 3.0 # for the rest, on detail
+      boundary_ratio: 0.875
+      flow_shift: 12.0
+      negative_prompt: blurry, low quality, static, distorted, artifacts, watermark, text
+    source: Wan-AI/Wan2.2-T2V-A14B-Diffusers@5be7df9619b54f4e2667b2755bc6a756675b5cd7
+    serve:
+      gpu_memory: 48
+      memory: 64
+  # A smaller one, for quicker tries. It can also start from a picture (--from).
   wan2.2-5b:
     makes: video
     settings: # what its makers recommend
