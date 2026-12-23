@@ -27,9 +27,12 @@ systemctl mask --now ecs
 dnf install -y amazon-ssm-agent awscli-2
 systemctl enable --now amazon-ssm-agent
 
+# The "stage:" lines are what gpu.sh shows while it waits.
 # Our saved copy of the model, if there is one; otherwise vllm.sh downloads the original.
 if aws s3 ls "s3://$bucket/$model/SAVED.json"; then
+  echo "stage: copying the model from our bucket"
   aws configure set default.s3.max_concurrent_requests 40
   aws s3 sync --only-show-errors "s3://$bucket/$model" /opt/model && export MODEL_DIR=/opt/model
 fi
-bash /opt/vllm.sh up "$model"
+echo "stage: downloading the server$([ -n "${MODEL_DIR:-}" ] || echo " and the model"), then loading the model"
+if bash /opt/vllm.sh up "$model"; then echo "stage: model ready"; else echo "stage: FAILED to start the model"; fi

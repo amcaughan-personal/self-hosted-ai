@@ -110,7 +110,7 @@ delete_unprotected() {
 }
 
 launch() { # <model> <hours>
-  local subnets subnet output tags
+  local subnets subnet output tags waits=0
   find_machine
   [ -z "$machine" ] || fail "one is already running ($machine, with $model): use connect, extend or down"
   model=$1 type=$(machine_for "$1")
@@ -119,17 +119,24 @@ launch() { # <model> <hours>
 
   # From here until its timer is set, any failure (or Ctrl-C) deletes the machine.
   trap delete_unprotected EXIT
-  for subnet in $subnets; do
-    if output=$(aws ec2 run-instances --launch-template "LaunchTemplateName=$name" --instance-type "$type" \
-      --subnet-id "$subnet" --tag-specifications "ResourceType=instance,$tags" "ResourceType=volume,$tags" \
-      --user-data "$(boot_script)" --query 'Instances[0].InstanceId' --output text 2>&1); then
-      machine=$(grep -oE 'i-[0-9a-f]+' <<<"$output")
-      break
-    fi
-    # Each subnet is a different data centre: if one has no GPU free, another may.
-    [[ "$output" == *InsufficientInstanceCapacity* ]] || fail "$output"
+  while [ -z "$machine" ]; do
+    for subnet in $subnets; do
+      if output=$(aws ec2 run-instances --launch-template "LaunchTemplateName=$name" --instance-type "$type" \
+        --subnet-id "$subnet" --tag-specifications "ResourceType=instance,$tags" "ResourceType=volume,$tags" \
+        --user-data "$(boot_script)" --query 'Instances[0].InstanceId' --output text 2>&1); then
+        machine=$(grep -oE 'i-[0-9a-f]+' <<<"$output")
+        break
+      fi
+      # Each subnet is a different data centre: if one has no GPU free, another may.
+      [[ "$output" == *InsufficientInstanceCapacity* ]] || break
+    done
+    [ -z "$machine" ] || break
+    [[ "$output" != *InsufficientInstanceCapacity* ]] || fail "AWS has no free $type right now; try again later"
+    # The last machine uses up the account's GPU allowance until AWS has finished deleting it.
+    [[ "$output" == *VcpuLimitExceeded* ]] && [ $((waits++)) -lt 20 ] || fail "$output"
+    [ "$waits" -gt 1 ] || echo "Waiting for AWS to finish deleting the last machine; this can take several minutes."
+    sleep 30
   done
-  [ -n "$machine" ] || fail "AWS has no free $type right now; try again later"
   echo "Started $machine ($type) for $model: at most $(dollars "$2" "$type") for $2 h."
   set_deadline $(($(date +%s) + $2 * 3600))
   trap - EXIT
@@ -148,16 +155,52 @@ boot_script() {
 
 ready() { curl -s --max-time 5 http://localhost:8000/v1/models | grep -q "\"$model\""; }
 
-# Sessions close after a while without traffic, and can't open until the machine has started.
+# Sessions close after a while without traffic, and can't open until the machine has started. One
+# opened too early can hang without an error, so each gets 20 seconds to open.
 tunnel() {
-  local own=$machine
-  while [ "$machine" = "$own" ]; do
+  local own=$machine log session
+  log=$(mktemp)
+  while [ "$machine" = "$own" ] && kill -0 $$ 2>/dev/null; do # until this script has ended too
     aws ssm start-session --target "$machine" --document-name AWS-StartPortForwardingSession \
-      --parameters portNumber=8000,localPortNumber=8000 >/dev/null 2>&1 </dev/null || true
+      --parameters portNumber=8000,localPortNumber=8000 >"$log" 2>&1 </dev/null &
+    session=$!
+    for _ in {1..20}; do
+      sleep 1
+      if grep -q "Waiting for connections" "$log" || ! kill -0 "$session" 2>/dev/null; then break; fi
+    done
+    if ! grep -q "Waiting for connections" "$log"; then
+      pkill -P "$session" || true # the plugin does the work, as a child of aws
+      kill "$session" 2>/dev/null || true
+    fi
+    wait "$session" || true
     sleep 5
     find_machine
   done
+  rm "$log"
   echo "gpu.sh: the machine has been deleted" >&2
+}
+
+# What the machine last said it's doing: gpu-boot.sh's "stage:" lines, from AWS's copy of its
+# console, which works without the tunnel.
+stage() {
+  aws ec2 get-console-output --latest --instance-id "$machine" --query Output --output text 2>/dev/null |
+    grep -oE 'stage: .*' | tail -n 1 | cut -c8- | tr -d '\r'
+}
+
+wait_until_ready() {
+  local now="" last="" checks=0 unreachable=0
+  until ready; do
+    kill -0 "$tunnel" 2>/dev/null || exit 1
+    if [ $((checks++ % 6)) -eq 0 ]; then # every 30 seconds
+      now=$(stage || true)
+      [ -z "$now" ] || [ "$now" = "$last" ] || echo "$(date +%H:%M) $now"
+      last=$now
+      [[ "$now" != FAILED* ]] || fail "the model didn't start. To look: servers/gpu.sh shell. To delete the machine: servers/gpu.sh down"
+      [ "$now" != "model ready" ] || [ $((unreachable++)) -ne 4 ] ||
+        fail "the model is ready, but the tunnel isn't getting through. Try: servers/gpu.sh connect"
+    fi
+    sleep 5
+  done
 }
 
 connect() { # [<agent>...]
@@ -168,10 +211,8 @@ connect() { # [<agent>...]
   set +m
   trap 'kill -- "-$tunnel" 2>/dev/null || true
     echo "Disconnected. The machine is still running unless it says otherwise: servers/gpu.sh down deletes it."' EXIT
-  until ready; do
-    kill -0 "$tunnel" 2>/dev/null || exit 1
-    sleep 5
-  done
+  trap 'exit 1' HUP TERM # the terminal was closed: runs the line above
+  wait_until_ready
   if [ $# -gt 0 ]; then
     ai "$@" --model "$model" --on gpu
   else

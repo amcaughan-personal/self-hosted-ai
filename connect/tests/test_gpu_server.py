@@ -30,7 +30,11 @@ case "$2" in
     name=--target arg "$@" >"$STATE/target"
     printf '%s\\t%s\\n' "$(name=--schedule-expression arg "$@")" "$(cat "$STATE/target")" >"$STATE/timer" ;;
   delete-schedule) rm "$STATE/timer" ;;
-  start-session) rm -f "$STATE/machine" ;; # so that `connect` ends
+  get-console-output) cat "$STATE/console" 2>/dev/null || true ;;
+  start-session)
+    if [ -f "$STATE/console" ]; then echo "Waiting for connections"; exec /bin/sleep 60; fi
+    if [ -f "$STATE/hang" ]; then rm "$STATE/hang"; exec /bin/sleep 60; fi
+    rm -f "$STATE/machine" ;; # so that `connect` ends
 esac
 """
 
@@ -97,6 +101,12 @@ def test_up_tries_each_data_centre_only_when_one_is_full(gpu, tmp_path):
     assert calls(tmp_path).count("run-instances") == 3
 
 
+def test_up_waits_for_the_last_machine_to_be_deleted(gpu, tmp_path):
+    result = gpu("up", "qwen3.8-27b", FAIL="run-instances", ERROR="VcpuLimitExceeded")
+    assert result.stdout.count("Waiting for AWS to finish deleting") == 1
+    assert calls(tmp_path).count("run-instances") == 21
+
+
 def test_only_one_machine_at_a_time(gpu, tmp_path):
     running(tmp_path)
     assert "already running" in gpu("up", "qwen3.8-27b").stderr
@@ -133,6 +143,30 @@ def test_up_can_start_an_agent_on_the_model(gpu, tmp_path):
     boot = (tmp_path / "user-data").read_text()
     assert "model=qwen3.8-27b bucket=self-hosted-ai-models-123456789012" in boot
     assert len(boot) < 16_000  # AWS's limit
+
+
+def test_a_tunnel_that_hangs_is_replaced(gpu, tmp_path):
+    running(tmp_path)
+    (tmp_path / "hang").touch()
+    assert "has been deleted" in gpu("connect").stderr
+    assert calls(tmp_path).count("start-session") == 2
+
+
+@pytest.mark.parametrize(
+    ("stage", "problem"),
+    [
+        ("FAILED to start the model", "the model didn't start"),
+        ("model ready", "tunnel isn't getting through"),
+    ],
+)
+def test_connect_says_whats_wrong_instead_of_waiting(gpu, tmp_path, stage, problem):
+    running(tmp_path)
+    (tmp_path / "console").write_text(
+        f"[1.0] cloud-init[9]: stage: loading\n[2.0] cloud-init[9]: stage: {stage}\n"
+    )
+    result = gpu("connect")
+    assert stage in result.stdout
+    assert problem in result.stderr
 
 
 @pytest.mark.parametrize("arguments", [[], ["gpt-9"], ["qwen3.8-27b", "opencode"]])
