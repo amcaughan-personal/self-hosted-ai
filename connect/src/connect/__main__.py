@@ -38,7 +38,7 @@ Usage:
   ai help          show this
 
 Options:
-  --model <name>   which model
+  --model <name>   which model (default: one that's running, if it makes this kind of thing)
   --on <backend>   where to run it (default: the first backend listed for the model). If that's ec2
                    or local and it isn't running there, this offers to start it
 
@@ -59,7 +59,7 @@ Images:
     --out <folder>        where to save it (default: {output}/<model>)
     --set <name>=<value>  change one of the model's settings, for this picture. Repeat for more
     --count <n>           make several
-    --from <picture>      change this one: "make the jacket red"
+    --from <picture>      change this one: "make the jacket red". `last` is the last one made
     --size <w>x<h>        default: 1024x1024, or the picture's shape
     --seed <n>            the same seed, prompt and model make the same picture again. It's
                           in each file's name, and nothing is overwritten
@@ -73,7 +73,7 @@ Speech:
 
 Video:
   ai video "a red fox running through snow" [--model <name>] [--on <backend>]
-    --from <picture>       begin with a picture, such as one from `ai image`
+    --from <picture>       begin with a picture, or `last`: the last one from `ai image`
     --size <w>x<h>        default: the picture's shape, or the model's own size
     --seconds <n>         default: the model's own
     --plan <prompt>       for a model with a `writer`: use this, not one it writes
@@ -151,6 +151,9 @@ def main() -> None:
     if not args.model:
         if command[-1] in ("-h", "--help", "--version"):
             _run(command, {})
+        text = (found for found in _running(catalog, args.on) if makes(catalog, found[0]) == "text")
+        args.model, args.on = next(text, (None, args.on))
+    if not args.model:
         sys.exit(f"ai: which model? Add --model <name>:\n{_models(catalog)}")
 
     if (made := makes(catalog, args.model)) != "text":
@@ -195,10 +198,11 @@ def _image(
 ) -> int:
     parser = _file_parser("image")
     parser.add_argument("prompt")
-    parser.add_argument("--from", type=Path, dest="start")
+    parser.add_argument("--from", dest="start")
     parser.add_argument("--size")
     args = parser.parse_args(arguments)
-    model = _able(catalog, "images", model, args.start)
+    args.start = _picture(args.start, output)
+    model, backend = _choose(catalog, "images", model, backend, args.start)
     connection = _maker(catalog, "images", model, backend, ["image", *arguments], args.set)
     folder = args.out or output / connection.model
     what = "a picture" if args.count == 1 else f"{args.count} pictures"
@@ -221,6 +225,7 @@ def _speech(
     text = args.text or args.file.read_text().strip()
     if args.like and not args.like.is_file():  # before renting a machine for it
         raise ValueError(f"no recording at {args.like}")
+    model, backend = _choose(catalog, "speech", model, backend)
     connection = _maker(catalog, "speech", model, backend, ["speech", *arguments], args.set)
     folder = args.out or output / connection.model
     parts = len(speech.pieces(text))
@@ -236,12 +241,13 @@ def _video(
 ) -> int:
     parser = _file_parser("video")
     parser.add_argument("prompt")
-    parser.add_argument("--from", type=Path, dest="start")
+    parser.add_argument("--from", dest="start")
     parser.add_argument("--size")
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--plan")
     args = parser.parse_args(arguments)
-    model = _able(catalog, "video", model, args.start) or _first(catalog, "video")
+    args.start = _picture(args.start, output)
+    model, backend = _choose(catalog, "video", model, backend, args.start)
     if not args.plan and "writer" in catalog["models"].get(model, {}):  # before renting a machine for it
         args.plan = _plan(catalog, model, args.prompt, args.seconds, args.start)
         arguments = [*arguments, "--plan", args.plan]
@@ -271,21 +277,48 @@ def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, s
     return writer.write(connection, rules, idea, seconds or entry["settings"]["seconds"], start)
 
 
-def _able(catalog: dict[str, Any], kind: str, model: str | None, start: Path | None) -> str | None:
-    """The model asked for, or one for this kind of thing that can start from a picture if there is one.
-    Complains about what can't work before anything is rented for it."""
+def _choose(
+    catalog: dict[str, Any], kind: str, model: str | None, backend: str | None, start: Path | None = None
+) -> tuple[str, str | None]:
+    """The model asked for, or else one that's running, or else the default. With `start`, one that can
+    start from a picture. Complains about what can't work before anything is rented for it."""
     can = {n: e.get("from_picture") for n, e in catalog["models"].items() if makes(catalog, n) == kind}
-    if not start:
-        if can.get(model or "") == "only":
-            raise ValueError(f"{model} changes a picture: add --from <picture>")
-        return model
-    if not start.is_file():
+    if start and not start.is_file():
         raise ValueError(f"no picture at {start}")
-    able = [name for name, answer in can.items() if answer]
-    if model and model not in able:
-        raise ValueError(f"{model} can't start from a picture (these can: {', '.join(able)})")
-    # One made for it, over one that also can.
-    return model or next((name for name in able if can[name] == "only"), next(iter(able), None))
+    able = [name for name, answer in can.items() if (answer if start else answer != "only")]
+    if model:
+        if model in can and model not in able:
+            if not start:
+                raise ValueError(f"{model} changes a picture: add --from <picture>")
+            raise ValueError(f"{model} can't start from a picture (these can: {', '.join(able)})")
+        return model, backend
+    for name, place in _running(catalog, backend):
+        if name in able:
+            return name, place
+    if not able:
+        raise ValueError(f"no model here makes {kind}" + (" from a picture" if start else ""))
+    # One made for changing pictures, over one that also can.
+    return next((name for name in able if can[name] == "only"), able[0]), backend
+
+
+def _running(catalog: dict[str, Any], backend: str | None) -> Iterator[tuple[str, str]]:
+    """The models that are running in the places this can start, and where: those connected first."""
+    look = [place for place in PLACES if backend in (None, place) and place in catalog["backends"]]
+    for place in look:
+        found = served(catalog["backends"][place]["base_url"])
+        yield from ((n, place) for n in catalog["models"] if places(catalog, n).get(place) in found)
+    if "ec2" in look and (name := ec2.running()) in catalog["models"]:
+        yield name, "ec2"
+
+
+def _picture(name: str | None, output: Path) -> Path | None:
+    """The picture that --from names. `last` is the newest one that was made."""
+    if name != "last":
+        return Path(name) if name else None
+    made = max(output.glob("*/*.png"), key=lambda path: path.stat().st_mtime, default=None)
+    if not made:
+        raise ValueError(f"there's no last picture in {output}")
+    return made
 
 
 def _file_parser(command: str) -> argparse.ArgumentParser:
@@ -303,23 +336,18 @@ def _file_parser(command: str) -> argparse.ArgumentParser:
 def _maker(
     catalog: dict[str, Any],
     kind: str,
-    model: str | None,
+    model: str,
     backend: str | None,
     command: list[str],
     changes: list[str],
 ) -> Connection:
-    """A model that makes this kind of thing (default: the one marked as that), running."""
-    model = model or _first(catalog, kind)
+    """A model that makes this kind of thing, running."""
     if makes(catalog, model) != kind:
         raise ValueError(f"{model} doesn't make {kind}")
     connection = resolve(catalog, model, backend)
     connection = replace(connection, settings=connection.settings | _settings(changes))
     _start_if_needed(catalog, connection, command)
     return connection
-
-
-def _first(catalog: dict[str, Any], kind: str) -> str:
-    return next(name for name in catalog["models"] if makes(catalog, name) == kind)
 
 
 def _show(made: Iterator[Path], folder: Path, about: Callable[[Path], str] = lambda _: "") -> None:

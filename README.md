@@ -92,6 +92,9 @@ ai image "a red fox asleep in snow" --count 4
 ai image "a red fox in snow" --seed 7 --set num_inference_steps=20
 ```
 
+Without `--model`, it goes to the picture model that's running, or else the usual one. Speech, video and
+agents work the same way.
+
 A model's usual settings are in `models/<name>/model.yaml`; `--set` changes one for that picture. Each file also
 holds its prompt, model, seed, size and settings, so you can make it again.
 
@@ -111,7 +114,7 @@ ai image "make the jacket red" --from me.png
 ai image "an oil painting of a harbour" --from photo.jpg --model z-image-turbo --set strength=0.8
 ```
 
-The first changes only that (`qwen-image-edit`). The second draws it again, keeping the rough layout: a
+`--from last` is the last picture you made. The first changes only that (`qwen-image-edit`). The second draws it again, keeping the rough layout: a
 higher `strength`, up to 1, keeps less, and 0.6 barely changes it.
 
 ### Make speech

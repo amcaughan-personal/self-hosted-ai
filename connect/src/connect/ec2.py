@@ -140,6 +140,15 @@ def _end_cleanly() -> None:
         signal.signal(stop, lambda *_: sys.exit(1))
 
 
+def running() -> str | None:
+    """The model on the rented machine, if there is one and AWS says so."""
+    try:
+        machine = _find_machine()
+    except Ec2Error:
+        return None
+    return machine.model if machine else None
+
+
 def offer(catalog: dict[str, Any], model: str, command: list[str]) -> int:
     """Connect to the machine if it's running the model, or rent one if the user agrees. Then run
     the command on it."""
