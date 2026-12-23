@@ -12,7 +12,9 @@ import tty
 import urllib.request
 from collections.abc import Iterator
 from contextlib import suppress
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from connect.catalog import full_name, makes, short_name
 from connect.menu import which_model
@@ -130,9 +132,10 @@ def bring_up(
     elif not found and cost and most is None:
         if not is_a_person:
             raise ValueError(f"{name} costs {cost}: to agree to that beforehand, add --rent <most dollars>")
+        limit = "1 hour" if hours == 1 else f"{hours or 4:g} hours"
         if not ask(
             f"Rent a machine for {name}? It's {cost}, and ready in 5 to 20 minutes.\n"
-            f"It's deleted after 30 minutes without use, or {hours or 4:g} hours at most."
+            f"It's deleted after 30 minutes without use, or {limit} at most."
         ):
             return False
     PLACES[place].begin(catalog, model, hours, most)
@@ -205,6 +208,15 @@ def _which(catalog: dict[str, Any], model: str | None, place: str | None) -> tup
 
 
 def _is_busy(address: str) -> bool:
+    """Is it making something, by its own count, or sending the result? Its count doesn't include that,
+    which can take longer than making a picture. So also: is anything here connected to it?"""
+    port = f":{urlsplit(address).port:04X}"
+    for file in ("/proc/net/tcp", "/proc/net/tcp6"):
+        with suppress(OSError):
+            for line in Path(file).read_text().splitlines()[1:]:
+                _, _, remote, state = line.split()[:4]
+                if remote.endswith(port) and state == "01":  # open
+                    return True
     try:
         with urllib.request.urlopen(f"{address.removesuffix('/v1')}/metrics", timeout=5) as response:
             return bool(BUSY.search(response.read().decode()))

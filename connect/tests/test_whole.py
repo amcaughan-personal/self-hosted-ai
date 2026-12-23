@@ -7,6 +7,7 @@ import pty
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -159,7 +160,7 @@ def test_a_session_from_the_menu_then_back_to_it(ai, server, tmp_path):
     you.see("painter is up")
     you.type("a red fox")
     you.see("took")
-    you.see("the machine so far: $")
+    you.see("the machine: $")
     you.type("/redraw in oils")
     you.see("took")
     you.type("/quit")
@@ -282,6 +283,19 @@ def test_stopping_something_busy_can_be_objected_to(ai, script, server, tmp_path
     you.see("Kept" if stays else "Deleted i-0abc")
     assert you.end() == stays
     assert (tmp_path / "machine").exists() == stays
+
+
+def test_a_result_thats_still_arriving_counts_as_busy(ai, script, server):
+    script("start", "painter", "--rent", "2")
+    port = int(server.address.removesuffix("/v1").rpartition(":")[2])
+    with socket.create_connection(("localhost", port)):
+        you = ai("stop")
+        you.see("in the middle of something")
+        you.keys(b"n")
+        assert you.end() == 1
+    you = ai("stop")
+    you.see("Deleted i-0abc")
+    assert "in the middle" not in you.said
 
 
 def test_stopping_that_fails_says_that_it_still_runs(script, server, tmp_path):

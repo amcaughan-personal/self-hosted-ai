@@ -152,7 +152,7 @@ class Session:
         if made:
             self.last = made[-1]
             if cost := so_far(self.place):
-                print(f"  the machine so far: {cost}", file=sys.stderr)
+                print(f"  the machine: {cost}", file=sys.stderr)
             if self.start and self.kind == "images":  # so that the next request adds to this one
                 self.before.append(self.start)
                 self.start = self.last

@@ -125,7 +125,7 @@ def test_any_setting_of_the_model_can_be_changed(talk):
 def test_each_one_says_what_the_machine_has_cost(talk, monkeypatch):
     monkeypatch.setattr(PLACES["ec2"], "so_far", lambda: "12 min, about $0.37")
     monkeypatch.setattr(session, "pick", lambda *_: None)
-    assert talk("a cat", place="ec2")[1].count("the machine so far: 12 min, about $0.37") == 2
+    assert talk("a cat", place="ec2")[1].count("the machine: 12 min, about $0.37") == 2
     assert "so far" not in talk("a cat")[1]
 
 
