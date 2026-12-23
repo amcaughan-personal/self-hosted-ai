@@ -24,7 +24,7 @@ API, a key, and the model's name there. Some words mean one thing here:
 | Any other place | `place.py` (what each has to do), `local.py` (an example), `where.py`, `config.toml` |
 | How an agent is started | `agents.py` |
 | What a session may cost | `meter.py`, and `price` and `limit` in `model.toml` |
-| The menu | `menu.py` (what it asks), `picker.py` (drawing lists), `session.py` (what stays open afterwards) |
+| The menu | `menu.py` (what it asks), `picker.py` (drawing lists), `session.py` (what stays open afterwards), `progress.py` (the line that turns) |
 | A new kind of thing to make | `music.py` is the smallest example. Also `actions.py`, `KINDS` in `menu.py`, `example` in `place.py`, and in `__main__.py` a function, `MAKERS`, `HELP` and `_models` |
 | Saved copies | `storage.py`, `saver.py`, `servers/save.py`, `servers/storage.sh` |
 | What a rented machine does | `servers/ec2-boot.sh`, then `servers/gpu.sh`. `servers/stop-when-idle.sh` deletes it when it isn't used |

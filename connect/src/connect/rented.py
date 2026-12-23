@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from connect.catalog import full_name, served
 from connect.place import ask, example, run_agent
+from connect.progress import Working, working
 from connect.serving import serving
 
 MAX_HOURS = 12
@@ -367,7 +368,8 @@ class Rented(ABC):
         began = time.time()
         connection = self.connect(machine, urlsplit(address).port or 80)
         try:
-            self._wait_until_ready(connection, machine, address)
+            with working(f"Waiting for {machine.model}") as line:
+                self._wait_until_ready(connection, machine, address, line)
             if agent:
                 # Ctrl-C is for the agent. (A handler, unlike SIG_IGN, isn't passed on to it.)
                 signal.signal(signal.SIGINT, lambda *_: None)
@@ -390,7 +392,9 @@ class Rented(ABC):
                     flush=True,
                 )
 
-    def _wait_until_ready(self, connection: Connection, machine: Machine, address: str) -> None:
+    def _wait_until_ready(
+        self, connection: Connection, machine: Machine, address: str, line: Working
+    ) -> None:
         shown, unreachable, checks = "", 0, 0
         while machine.model not in served(address):
             if connection.ended:
@@ -398,7 +402,7 @@ class Rented(ABC):
             if checks % 6 == 0:  # every 30 seconds
                 stage = self.stage(machine)
                 if stage and stage != shown:
-                    print(f"{datetime.now():%H:%M} {stage}", flush=True)
+                    line.say(f"{datetime.now():%H:%M} {stage}")
                     shown = stage
                 # Not on the first look: it may have been fixed since, and it's only just connecting.
                 if stage.startswith("FAILED") and checks:
