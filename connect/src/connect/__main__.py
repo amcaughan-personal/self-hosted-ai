@@ -72,7 +72,8 @@ Speech:
 Video:
   ai video "a red fox running through snow" [--model <name>] [--on <backend>]
     --from <picture>       begin with a picture, such as one from `ai image`
-    --size <w>x<h>, --seconds <n>    default: the model's own, in models.yaml
+    --size <w>x<h>        default: the picture's shape, or the model's own size in models.yaml
+    --seconds <n>         default: the model's own
     --out, --set, --count, --seed    as for images
 
 The drill:
@@ -233,6 +234,8 @@ def _video(
     connection = _maker(catalog, "video", model, backend, ["video", *arguments], args.set)
     asked = {"size": args.size, "seconds": args.seconds}
     settings = connection.settings | {name: value for name, value in asked.items() if value}
+    if args.start and not args.size and "size" in settings:
+        settings["size"] = video.size_like(args.start, settings["size"])
     connection = replace(connection, settings=settings)
     folder = args.out or output / connection.model
     what = "a video" if args.count == 1 else f"{args.count} videos"

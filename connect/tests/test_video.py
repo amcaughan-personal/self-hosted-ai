@@ -97,3 +97,37 @@ def test_stopping_it_frees_the_gpu(server, tmp_path):
 def test_a_missing_picture_is_noticed_before_starting_anything(server, tmp_path):
     with pytest.raises(ValueError, match="no picture"):
         cli._video(CATALOG, None, None, ["x", "--from", "nowhere.png"], tmp_path)
+
+
+def png(width, height):
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", width, height)
+
+
+def jpeg(width, height):
+    about = b"\xff\xe0" + struct.pack(">H", 6) + b"JFIF"
+    return b"\xff\xd8" + about + b"\xff\xc0" + struct.pack(">HBHH", 11, 8, height, width)
+
+
+@pytest.mark.parametrize(
+    ("content", "size"),
+    [
+        (png(1024, 1024), "960x960"),
+        (png(720, 1280), "704x1280"),
+        (jpeg(4000, 3000), "1088x832"),
+        (b"something else", "1280x704"),
+    ],
+)
+def test_a_video_takes_the_shape_of_its_picture(tmp_path, content, size):
+    picture = tmp_path / "picture"
+    picture.write_bytes(content)
+    assert video.size_like(picture, "1280x704") == size
+
+
+def test_a_size_that_was_asked_for_wins_over_the_picture(server, tmp_path):
+    asked, replies = server
+    picture = tmp_path / "square.png"
+    picture.write_bytes(png(500, 500))
+    for extra, size in (([], b"32x32"), (["--size", "64x32"], b"64x32")):
+        replies += [job("completed"), MP4]
+        cli._video(CATALOG, None, None, ["x", "--from", str(picture), *extra], tmp_path)
+        assert fields(asked[-2])["size"] == size
