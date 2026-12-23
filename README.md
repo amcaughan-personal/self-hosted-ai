@@ -34,13 +34,15 @@ ai opencode --model kimi-k3.1
 ```
 
 Type what you want in plain English and press Enter. To leave, press Ctrl-C. This one runs on
-Amazon Bedrock: nothing to start or stop, and you pay a little per question.
+Amazon Bedrock: nothing to start or stop, and you pay for what
+it reads and writes ([prices](https://aws.amazon.com/bedrock/pricing/)). Nothing here limits that. The
+account's budget, in personal-infra, sends an email at $30 and $50 a month.
 
 ### Use your own rented GPU
 
 This also needs AWS's
 [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html),
-once. Then, from your project's folder:
+once, and the AWS account needs what's in `infra/`. Then, from your project's folder:
 
 ```bash
 ai ec2 up qwen3.8-27b -- opencode
@@ -64,7 +66,9 @@ If it isn't running, `ai` says what a machine costs and asks before renting one.
 ai local up gpt-oss-20b -- opencode     # ai local down stops it
 ```
 
-This needs Docker. Without a big NVIDIA GPU it's slow, and only small models fit.
+This needs Docker. Without a big NVIDIA GPU it's slow, and `gpt-oss-20b` is the only one here that fits. With
+one, `ai models` shows which others can run on `local`. They also need the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 
 ### Choose from a menu
 
@@ -79,11 +83,11 @@ Then it stays open. Type what you want, see the result, and ask again:
 
 ```
 > a red fox in snow
-> /change give it a blue scarf      from here, each request changes the last result
-> make it night
+> /redraw an oil painting           from here, each request starts from the last result
 > /undo                             go back one
+> /new a blue fox                   start afresh
 > /size                             whatever this model lets you choose
-> /model                            the last request again, with another model
+> /model                            the last request again, with another model that can do it
 > /quit                             it asks whether to delete the machine
 ```
 
@@ -104,8 +108,8 @@ ai image "a red fox asleep in snow" --count 4
 ai image "a red fox in snow" --seed 7 --set num_inference_steps=20
 ```
 
-Without `--model`, it goes to the picture model that's running, or else the usual one. Speech, video and
-agents work the same way.
+Without `--model`, it goes to the picture model that's running, or else the usual one. Speech and video
+work the same way. An agent uses the text model that's running, if there is one, but has no usual one.
 
 A model's usual settings are in `models/<name>/model.yaml`; `--set` changes one for that picture. Each file also
 holds its prompt, model, seed, size and settings, so you can make it again.
@@ -123,11 +127,13 @@ To change a picture you have, say what should be different:
 
 ```bash
 ai image "make the jacket red" --from me.png
-ai image "an oil painting of a harbour" --from photo.jpg --model z-image-turbo --set strength=0.8
+ai image "an oil painting of a harbour" --from photo.jpg --how redraw --set strength=0.8
 ```
 
-`--from last` is the last picture you made. The first changes only that (`qwen-image-edit`). The second draws it again, keeping the rough layout: a
-higher `strength`, up to 1, keeps less, and 0.6 barely changes it.
+`--from last` is the last picture you made. The first changes only what you ask, with `qwen-image-edit`. That
+needs a bigger machine, so if another model's is running, `ai ec2 down` first. The second draws the whole
+picture again with `z-image-turbo`, keeping the rough layout: a higher `strength`, up to 1, keeps less, and
+0.6 barely changes it.
 
 ### Make speech
 
@@ -149,8 +155,8 @@ ai video "the fox looks up and trots away" --from ~/ai-output/z-image-turbo/a-re
 ai video "a lighthouse in a storm" --size 704x1280 --seconds 3
 ```
 
-They're up to 5 seconds long, without sound. `wan2.2-5b` takes about 5 minutes for each. `wan2.2-14b` is
-better but takes most of an hour, and can't start from a picture. With `--from`, the video takes the
+They're up to 5 seconds long, without sound. These use `wan2.2-5b`, which takes about 5 minutes for each.
+`--model wan2.2-14b` is better but takes most of an hour (about $1.75), and can't start from a picture. With `--from`, the video takes the
 picture's shape. A shorter or smaller one is quicker, so it's a cheap way to try an idea. Say what
 moves, and how the camera moves, not only what's there.
 
@@ -418,9 +424,9 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this computer and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
    per run.
-3. **A rented GPU.** Done: `ai ec2`, for text and pictures. `ai` offers to rent one when it's
-   needed. Still to come: one command that tests a new model, sound and video, and bigger models on
-   bigger machines.
+3. **A rented GPU.** Done: `ai ec2`, for text, pictures, speech and video. `ai` offers to rent one when it's
+   needed. Still to come: one command that tests a new model, and bigger models on bigger
+   machines.
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on
    Bedrock, then with a model server beside the task in the same pod, on a GPU node that exists
    only while it runs.

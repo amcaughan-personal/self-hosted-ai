@@ -1,7 +1,6 @@
 # Makes videos, without sound: ai video. Slow: a clip can take most of an hour.
 about: the best looking; about 47 minutes each
 makes: video
-default: true
 choices:
   size: [1280x720, 720x1280, 832x480] # the last is about five times quicker
   seconds: [2, 3, 5]

@@ -47,7 +47,7 @@ def choose(
     how: str | None = None,
 ) -> tuple[str, str | None, Action]:
     """The model asked for, or else one that's running, or else the default, that can do this: `how`, or
-    anything that begins with a file if there's a `start`. Complains before anything is rented for it."""
+    the usual thing to do with a `start` if there is one. Complains before anything is rented for it."""
     thing = next(a.needs for a in ACTIONS if a.kind == kind and a.needs)
     if start and not start.is_file():
         raise ValueError(f"there's no {thing} at {start}")
@@ -72,6 +72,6 @@ def choose(
         raise ValueError(f"no model here can do that with {kind}")
     for found, place in running(catalog, backend):
         for name, action in able:
-            if name == found:
+            if name == found and action == able[0][1]:  # not a redraw when only a change was asked for
                 return name, place, action
     return able[0][0], backend, able[0][1]

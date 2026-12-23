@@ -14,7 +14,7 @@ from typing import Any, NoReturn
 import yaml
 
 from connect import image, menu, speech, video, writer
-from connect.actions import NAMES, Action, choose
+from connect.actions import NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, load_catalog, makes, served
 from connect.drill import connections, drill, find_tasks
@@ -61,9 +61,9 @@ Images:
     --out <folder>        where to save it (default: {output}/<model>)
     --set <name>=<value>  change one of the model's settings, for this picture. Repeat for more
     --count <n>           make several
-    --from <picture>      change this one: "make the jacket red". `last` is the last one made
+    --from <picture>      change only this in it: "make the jacket red". `last` is the last one made
     --size <w>x<h>        default: 1024x1024, or the picture's shape
-    --how change|redraw   with --from, if the model can do both
+    --how redraw          with --from, draw it again in another style instead
     --seed <n>            the same seed, prompt and model make the same picture again. It's
                           in each file's name, and nothing is overwritten
 
@@ -264,7 +264,7 @@ def _video(
     what = "a video" if args.count == 1 else f"{args.count} videos"
     how = ", ".join(f"{settings[n]}{unit}" for n, unit in (("seconds", " s"), ("size", "")) if n in settings)
     print(f"Making {what} with {connection.model} on {connection.backend}, {how}...", file=sys.stderr)
-    print("  Each can take several minutes.", file=sys.stderr)
+    print(f"  {can(catalog, model)[action.name] or 'Each can take several minutes'}", file=sys.stderr)
     return _show(
         video.make(connection, args.prompt, folder, args.start, args.count, args.seed, args.plan), folder
     )
