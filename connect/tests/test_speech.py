@@ -73,7 +73,7 @@ def test_the_command_checks_before_starting_anything(asked, monkeypatch, tmp_pat
     with pytest.raises(ValueError, match="doesn't make speech"):
         cli._speech(CATALOG, "writer", None, ["x"], tmp_path)
     assert not started
-    assert cli._speech(CATALOG, None, None, ["--file", str(story)], tmp_path) == 0
+    assert cli._speech(CATALOG, None, None, ["--file", str(story)], tmp_path)
     assert asked[0][1]["input"] == "Once upon a time."
     assert list((tmp_path / "talker").glob("once-upon-a-time-*.wav"))
 

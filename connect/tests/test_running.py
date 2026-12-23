@@ -5,8 +5,8 @@ import os
 import pytest
 
 from connect import __main__ as cli
+from connect import actions, running
 
-RUNNING = cli._running  # conftest.py replaces it
 SERVE = {"source": "a/b@c", "serve": {"gpu_memory": 999}}
 CATALOG = {
     "backends": {
@@ -16,47 +16,53 @@ CATALOG = {
     },
     "models": {
         "usual": SERVE | {"makes": "images"},
-        "editor": SERVE | {"makes": "images", "from_picture": "only"},
-        "other": SERVE | {"makes": "images", "from_picture": True},
+        "editor": SERVE | {"makes": "images", "does": ["change"]},
+        "other": SERVE | {"makes": "images", "does": ["new", "redraw"]},
         "talker": {"ids": {"local": "talker:small", "hosted": "t"}},
     },
 }
 
 
 @pytest.fixture
-def running(monkeypatch):
+def here(monkeypatch):
     """What answers at each address, and what's on the rented machine."""
     here = {"rented": None}
-    monkeypatch.setattr(cli, "_running", RUNNING)
-    monkeypatch.setattr(cli, "served", lambda address: here.get(address, []))
-    monkeypatch.setattr(cli.ec2, "running", lambda: here["rented"])
+    for module in (cli, actions):
+        monkeypatch.setattr(module, "running", running.running)
+    for module in (cli, running):
+        monkeypatch.setattr(module, "served", lambda address: here.get(address, []))
+    monkeypatch.setattr(running.ec2, "running", lambda: here["rented"])
     return here
 
 
-def test_the_default_is_used_when_nothing_suitable_runs(running, tmp_path):
+def chosen(*asked):
+    return actions.choose(*asked)[:2]
+
+
+def test_the_default_is_used_when_nothing_suitable_runs(here, tmp_path):
     picture = tmp_path / "x.png"
     picture.touch()
-    assert cli._choose(CATALOG, "images", None, None) == ("usual", None)
-    assert cli._choose(CATALOG, "images", None, None, picture) == ("editor", None)
-    running["local"] = ["talker:small"]
-    assert cli._choose(CATALOG, "images", None, None) == ("usual", None)
+    assert chosen(CATALOG, "images", None, None) == ("usual", None)
+    assert chosen(CATALOG, "images", None, None, picture) == ("editor", None)
+    here["local"] = ["talker:small"]
+    assert chosen(CATALOG, "images", None, None) == ("usual", None)
 
 
-def test_what_runs_is_used_if_it_can_do_it(running, tmp_path):
+def test_what_runs_is_used_if_it_can_do_it(here, tmp_path):
     picture = tmp_path / "x.png"
     picture.touch()
-    running["rented"] = "other"  # not connected yet
-    assert cli._choose(CATALOG, "images", None, None) == ("other", "ec2")
-    assert cli._choose(CATALOG, "images", None, None, picture) == ("other", "ec2")
-    assert cli._choose(CATALOG, "images", "usual", None) == ("usual", None)
-    assert cli._choose(CATALOG, "images", None, "local") == ("usual", "local")
-    running["rented"] = "editor"
-    assert cli._choose(CATALOG, "images", None, None) == ("usual", None)  # it only changes pictures
-    assert cli._choose(CATALOG, "images", None, None, picture) == ("editor", "ec2")
+    here["rented"] = "other"  # not connected yet
+    assert chosen(CATALOG, "images", None, None) == ("other", "ec2")
+    assert chosen(CATALOG, "images", None, None, picture) == ("other", "ec2")
+    assert chosen(CATALOG, "images", "usual", None) == ("usual", None)
+    assert chosen(CATALOG, "images", None, "local") == ("usual", "local")
+    here["rented"] = "editor"
+    assert chosen(CATALOG, "images", None, None) == ("usual", None)  # it only changes pictures
+    assert chosen(CATALOG, "images", None, None, picture) == ("editor", "ec2")
 
 
-def test_an_agent_gets_the_text_model_that_runs(running, monkeypatch):
-    running["local"] = ["talker:small"]
+def test_an_agent_gets_the_text_model_that_runs(here, monkeypatch):
+    here["local"] = ["talker:small"]
     ran = []
     monkeypatch.setattr(cli, "load_catalog", lambda *_: CATALOG)
     monkeypatch.setattr(cli, "_run", lambda command, env: ran.append((command, env["OPENAI_MODEL"])))

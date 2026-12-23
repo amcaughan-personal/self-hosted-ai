@@ -6,6 +6,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 from PIL import Image
 
@@ -13,10 +14,13 @@ from connect.catalog import Connection
 from connect.files import ask
 
 
-def write(writer: Connection, rules: str, idea: str, seconds: int, start: Path | None) -> str:
-    """The prompt for an idea, as the model's makers say to write it. `rules` asks for a JSON object
-    whose `refined_prompt` is the prompt, itself JSON in a string."""
-    request = json.dumps({"original_prompt": idea, "duration_sec": seconds}, ensure_ascii=False)
+def write(
+    writer: Connection, how: dict[str, Any], rules: str, idea: str, seconds: int, start: Path | None
+) -> str:
+    """The prompt for an idea. `how` is the video model's `writer`, which says what the text model is
+    sent and what it answers with, and `rules` is what it's told."""
+    values = {"prompt": idea, "seconds": seconds}
+    request = json.dumps({name: values[value] for name, value in how["send"].items()}, ensure_ascii=False)
     content: list[dict[str, object]] = [{"type": "text", "text": request}]
     if start:
         picture = f"data:image/jpeg;base64,{base64.b64encode(_small(start)).decode()}"
@@ -27,7 +31,7 @@ def write(writer: Connection, rules: str, idea: str, seconds: int, start: Path |
     for _ in range(3):  # models don't always keep to a format
         answer = json.loads(ask(writer, "/chat/completions", body))
         said = answer["choices"][0]["message"].get("content") or ""
-        if plan := _plan(said):
+        if plan := _plan(said, how["answer"]):
             return plan
         print("  That wasn't in the right format, so it's trying again.", file=sys.stderr)
     raise RuntimeError(f"{writer.model} didn't write a usable prompt. It said: {said[:300]!r}")
@@ -41,14 +45,12 @@ def _small(picture: Path) -> bytes:
     return content.getvalue()
 
 
-def _plan(said: str) -> str:
-    """The prompt in an answer, on one line, or nothing if there isn't one."""
+def _plan(said: str, name: str) -> str:
+    """The prompt in an answer, under this name, or nothing if it isn't there. It's JSON itself."""
     found = re.search(r"\{.*\}", re.sub(r"<think>.*?</think>", "", said, flags=re.DOTALL), re.DOTALL)
     try:
-        plan = json.loads(found[0])["refined_prompt"] if found else None
+        plan = json.loads(found[0])[name] if found else None
         plan = json.loads(plan) if isinstance(plan, str) else plan
     except ValueError, KeyError:
         return ""
-    if not isinstance(plan, dict) or not plan.get("events"):
-        return ""
-    return json.dumps(plan, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(plan, ensure_ascii=False, separators=(",", ":")) if isinstance(plan, dict) else ""

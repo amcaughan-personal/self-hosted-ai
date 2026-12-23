@@ -1,9 +1,16 @@
 # Makes pictures: ai image
-about: quick; can redraw a picture in another style
+about: quick; can also redraw a picture in another style
 makes: images
 default: true
-from_picture: true
-settings: {num_inference_steps: 9, guidance_scale: 0} # what its makers recommend
+does:
+  new: quick
+  redraw: quick; keeps the rough layout
+choices:
+  size: [1024x1024, 1280x720, 720x1280]
+settings:
+  num_inference_steps: 9 # what its makers recommend, like the next one
+  guidance_scale: 0
+  redraw: {strength: 0.8} # up to 1, which keeps less. 0.6 barely changes it
 source: Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6
 serve:
   gpu_memory: 48 # 24 is only enough for pictures up to 1024x1024

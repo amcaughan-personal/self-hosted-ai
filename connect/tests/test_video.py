@@ -19,7 +19,7 @@ CATALOG = {
             "makes": "video",
             "settings": {"size": "9x9", "seconds": 5, "flow": 5.0},
             "ids": {"ec2": "d1"},
-            "from_picture": True,
+            "does": ["new", "animate"],
         },
         "writer": {"makes": "video", "ids": {"ec2": "w1"}},
     },
@@ -63,7 +63,7 @@ def test_a_video_is_asked_for_waited_for_and_saved(server, tmp_path):
     # The connection drops once while it waits.
     replies += [job("queued"), job("in_progress"), OSError("dropped"), job("completed"), MP4]
     arguments = ["A föx runs", "--from", str(picture), "--seconds", "3", "--seed", "7"]
-    assert cli._video(CATALOG, None, None, arguments, tmp_path) == 0
+    assert cli._video(CATALOG, None, None, arguments, tmp_path)
 
     sent = fields(asked[0])
     assert sent == {
@@ -161,7 +161,13 @@ PLANNED = CATALOG | {
         "planner": CATALOG["models"]["director"]
         | {
             "ids": {"ec2": "p1"},
-            "writer": "talker",
+            "writer": {
+                "model": "talker",
+                "on": "ec2",
+                "rules": "prompt.md",
+                "send": {"original_prompt": "prompt", "duration_sec": "seconds"},
+                "answer": "refined_prompt",
+            },
             "settings": {"seconds": 5, "fps": 24, "num_frames": 121},
         },
     }
@@ -186,7 +192,7 @@ def test_a_text_model_writes_the_prompt(server, tmp_path, inner):
     answer = f"<think>{{</think>```json\n{json.dumps({'refined_prompt': inner})}\n```"
     replies += [says("I'd rather not"), says(answer), job("completed"), MP4]
     arguments = ["a fox", "--from", str(picture), "--seconds", "3", "--seed", "7"]
-    assert cli._video(with_rules(tmp_path), None, None, arguments, tmp_path) == 0
+    assert cli._video(with_rules(tmp_path), None, None, arguments, tmp_path)
 
     sent = json.loads(asked[1].data)
     assert (sent["model"], sent["messages"][0]["content"]) == ("t1", "the rules")
