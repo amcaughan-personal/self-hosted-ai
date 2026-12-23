@@ -19,6 +19,8 @@ class Connection:
     context: int  # tokens; 0 for a model that makes something else
     api_key: str = field(repr=False)
     settings: dict[str, Any] = field(default_factory=dict)  # sent with every request, unless it makes text
+    price: dict[str, float] = field(default_factory=dict)  # dollars per million tokens, if it charges by them
+    limit: float = 5.0  # dollars that a session may cost, if it does
     voice: str = ""  # how to put a description of the voice in the text, for a model that needs that
 
 

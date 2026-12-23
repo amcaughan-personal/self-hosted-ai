@@ -1,4 +1,7 @@
 context = 128000
 
+[price]
+bedrock = { input = 1.00, output = 3.20 }
+
 [ids]
 bedrock = "zai.glm-5"

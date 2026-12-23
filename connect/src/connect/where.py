@@ -53,6 +53,8 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
         context=min(context, entry.get("context", context)),
         api_key=api_key(backend, entry.get("key")),
         settings=models[model].get("settings", {}),
+        price=models[model].get("price", {}).get(backend, {}),
+        limit=models[model].get("limit", Connection.limit),
         voice=models[model].get("voice", ""),
     )
 
@@ -68,7 +70,9 @@ def running(catalog: dict[str, Any], backend: str | None = None) -> Iterator[tup
 
 
 def price(catalog: dict[str, Any], model: str, backend: str) -> str:
-    """What it costs to run a model there, or nothing if that isn't by the hour."""
+    """What it costs to run a model there, or nothing if it's free or isn't known."""
+    if by_token := catalog["models"][model].get("price", {}).get(backend):
+        return f"${by_token['input']:.2f} in, ${by_token['output']:.2f} out per million tokens"
     needs = catalog["models"][model].get("serve")
     return PLACES[backend].price(needs) if needs and backend in PLACES else ""
 
