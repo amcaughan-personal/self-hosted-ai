@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Our own copies of open models, in a private S3 bucket, in case the originals disappear.
-# saved-models.txt says which, and where each comes from.
+# models.yaml says which (`saved`), and where each comes from.
 #
 #   servers/models.sh save <name>...    copy them in, using a small rented machine (about $0.25/hour)
 #   servers/models.sh list              what's saved, and whether a copy is running
@@ -33,12 +33,11 @@ find_machine() {
     --filters "Name=tag:Name,Values=$name" "Name=instance-state-name,Values=pending,running,stopping,stopped"
 }
 
-# The save_model.py command for one line of saved-models.txt.
+# The save_model.py command for one line of `ai saved`: name, storage, source.
 save_command() { # <name>
   local storage source
-  read -r storage source < <(awk -v name="$1" '$1 == name { print $2, $3 }' "$here/saved-models.txt") ||
-    fail "$1 isn't in saved-models.txt"
-  [ "$storage" != - ] || fail "$1 is marked as not copied in saved-models.txt"
+  read -r storage source < <(awk -v name="$1" '$1 == name { print $2, $3 }' <<<"$wanted") ||
+    fail "$1 isn't marked as saved in models.yaml"
   printf 'python3 /opt/save_model.py %s s3://%s/%s' "$source" "$bucket" "$1"
   [ "$storage" != frozen ] || printf ' --frozen'
 }
@@ -92,17 +91,17 @@ save() { # <name>...
 list() {
   local model storage saved
   while read -r model storage _; do
-    [ "$storage" != - ] || continue
     # shellcheck disable=SC2016 # the backquotes are part of AWS's query language
     saved=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "$model/SAVED.json" --query 'length(Contents || `[]`)')
     [ "$saved" = 1 ] && saved=saved || saved="not saved, or not finished"
     printf '%-22s %-8s %s\n' "$model" "$storage" "$saved"
-  done < <(grep -vE '^(#|$)' "$here/saved-models.txt")
+  done <<<"$wanted"
   machine=$(find_machine)
   [ -z "$machine" ] || echo "$machine is copying now."
 }
 
 [ $# -gt 0 ] || usage
+wanted=$(ai saved)
 account=$(aws sts get-caller-identity --query Account --output text)
 bucket=self-hosted-ai-models-$account
 case "$1" in

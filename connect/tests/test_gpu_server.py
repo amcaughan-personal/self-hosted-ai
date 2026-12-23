@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from datetime import UTC, datetime
@@ -135,14 +136,34 @@ def test_an_earlier_machines_timer_doesnt_count(gpu, tmp_path):
 
 def test_up_can_start_an_agent_on_the_model(gpu, tmp_path):
     (tmp_path / "curl").write_text('#!/bin/sh\necho \'{"id":"qwen3.8-27b"}\'\n')
-    (tmp_path / "ai").write_text('#!/bin/sh\necho "ai $*"\n')
+    (tmp_path / "ai").write_text(
+        f'#!/bin/sh\n[ "$1" = serving ] && exec {shutil.which("ai")} "$@"\necho "ai $*"\n'
+    )
     (tmp_path / "ai").chmod(0o755)
     result = gpu("up", "qwen3.8-27b", "--hours", "1", "--", "opencode", "run", "hi")
     assert "ai opencode run hi --model qwen3.8-27b --on gpu" in result.stdout
     assert (tmp_path / "type").read_text() == "g6e.xlarge\n"
     boot = (tmp_path / "user-data").read_text()
     assert "model=qwen3.8-27b bucket=self-hosted-ai-models-123456789012" in boot
+    assert "--tool-call-parser qwen3_coder" in boot
     assert len(boot) < 16_000  # AWS's limit
+
+
+@pytest.mark.parametrize(
+    ("model", "machine"),
+    [("gpt-oss-20b", "g6.xlarge"), ("z-image-turbo", "g6e.xlarge"), ("qwen4-35b", "g6e.2xlarge")],
+)
+def test_up_picks_the_cheapest_machine_that_can_run_the_model(gpu, tmp_path, model, machine):
+    assert f"({machine}) for {model}" in gpu("up", model).stdout
+
+
+def test_a_model_that_no_machine_can_run_is_refused(gpu, tmp_path):
+    (tmp_path / "models.yaml").write_text(
+        "{server_image: vllm, models: {huge: {source: a/b@c, serve: {gpu_memory: 999}}}}"
+    )
+    assert "needs a bigger machine" in gpu("up", "huge", MODELS_FILE=str(tmp_path / "models.yaml")).stderr
+    assert "doesn't say how to serve 'gpt-9'" in gpu("up", "gpt-9").stderr
+    assert calls(tmp_path) == ""
 
 
 def test_a_tunnel_that_hangs_is_replaced(gpu, tmp_path):
@@ -169,7 +190,7 @@ def test_connect_says_whats_wrong_instead_of_waiting(gpu, tmp_path, stage, probl
     assert problem in result.stderr
 
 
-@pytest.mark.parametrize("arguments", [[], ["gpt-9"], ["qwen3.8-27b", "opencode"]])
+@pytest.mark.parametrize("arguments", [[], ["qwen3.8-27b", "opencode"]])
 def test_up_with_the_wrong_arguments_explains_itself(gpu, tmp_path, arguments):
     assert "servers/gpu.sh up <model>" in gpu("up", *arguments).stdout
     assert calls(tmp_path) == ""
@@ -191,7 +212,7 @@ def test_hours_are_checked_before_anything_starts(gpu, tmp_path, hours):
 
 def test_a_model_is_saved_by_a_machine_with_a_deadline(gpu, tmp_path):
     script = SCRIPT.with_name("models.sh")
-    assert "isn't in saved-models.txt" in gpu("save", "gpt-9", script=script).stderr
+    assert "isn't marked as saved" in gpu("save", "gpt-9", script=script).stderr
     assert "run-instances" not in calls(tmp_path)
 
     assert gpu("save", "gpt-oss-20b", "kimi-k3.1-pro", script=script).returncode == 0

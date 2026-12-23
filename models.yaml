@@ -19,7 +19,19 @@ backends:
   gpu:
     base_url: http://localhost:8000/v1
 
-# A model, and what each backend that has it calls it. The first is used when --on isn't given.
+# The vLLM server that runs our own models, unless one names another image.
+server_image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+
+# Everything about each model.
+#   ids      what each backend that has it calls it. The first is used when --on isn't given
+#   context  the most tokens it can take per request
+# and for one we can run on a GPU of our own:
+#   source   where it comes from, at an exact version: a Hugging Face model@commit
+#   saved    keep our own copy (servers/models.sh save <model>): ready, or frozen, which is far
+#            cheaper but takes 12 to 48 hours to read and is billed for at least 180 days. Without
+#            this, it's downloaded from its source each time
+#   serve    the container that runs it: the GPU memory and ordinary memory it needs, in GB, and
+#            its options for vLLM, from its makers' page
 models:
   # Small enough for a laptop or one 24 GB GPU; the same open weights on every backend.
   gpt-oss-20b:
@@ -28,21 +40,55 @@ models:
       bedrock: openai.gpt-oss-20b-1:0
       laptop: gpt-oss:20b
       gpu: gpt-oss-20b
+    source: openai/gpt-oss-20b@6cee5e81ee83917806bbde320786a8fb61efebee
+    saved: ready
+    serve:
+      gpu_memory: 24
+      options: [--tool-call-parser, openai]
   # The best that one 48 GB GPU can run.
   qwen4-35b:
     context: 128000
     ids:
       gpu: qwen4-35b
+    source: Qwen/Qwen4-35B-A3B-FP8@96ea0a8503cae69ab63ba4710bce595e50d2998e
+    saved: ready
+    serve:
+      gpu_memory: 48
+      memory: 64
+      # vLLM's own build for this model, until a normal release supports it.
+      image: vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
+      options:
+        - --trust-remote-code # its tokenizer is code that comes with it, at the version above
+        - --tool-call-parser
+        - qwen4
+        - --reasoning-parser
+        - qwen4
+        - --language-model-only
+        - --kv-cache-dtype
+        - fp8
   qwen3.8-27b:
     context: 128000
     ids:
       gpu: qwen3.8-27b
+    source: Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81
+    saved: ready
+    serve:
+      gpu_memory: 48
+      options: [--tool-call-parser, qwen3_coder, --reasoning-parser, qwen3, --language-model-only]
   # Makes pictures: ai image
   z-image-turbo:
     makes: images
     settings: {num_inference_steps: 9, guidance_scale: 0} # what its makers recommend
     ids:
       gpu: z-image-turbo
+    source: Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6
+    serve:
+      gpu_memory: 48 # 24 is only enough for pictures up to 1024x1024
+      # vLLM's sister project for models that make images and sound. Unlike vLLM's image, this one
+      # doesn't start the server by itself.
+      image: vllm/vllm-omni:v0.34.0@sha256:9ebe23bf849e2cc2c0d474db6fbb964ca81ba0cee912b8c21b4bd38b5d1c0791
+      command: [vllm, serve]
+      options: [--omni]
   # Large open models, for real coding work: too big to run at home, but any host can serve them.
   kimi-k3.1:
     context: 128000
@@ -56,3 +102,16 @@ models:
     context: 128000
     ids:
       bedrock: qwen.qwen3-coder-480b-a35b-v1:0
+
+# Kept in case they disappear, though nothing here can run them.
+archive:
+  deepseek-v4.1-flash:
+    source: deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaad349c28fa53ee02584ff0b48c1728522
+    saved: frozen
+  kimi-k3.1-pro:
+    source: moonshotai/Kimi-K3.1-Pro@c51ef0766d2cef8b78c972f97710245f9866c939
+    saved: frozen
+  # The server_image above. An image's source is docker:<image>:<tag>@<digest>.
+  vllm-0.35.0:
+    source: docker:vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    saved: frozen

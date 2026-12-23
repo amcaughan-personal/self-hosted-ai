@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154
 # What a rented GPU machine runs when it first starts, as root. gpu.sh sends it, after setting
-# $model and $bucket and saving vllm.sh and saved-models.txt in /opt. Its output is in
+# $model and $bucket and saving vllm.sh and serving.sh (what `ai serving` said) in /opt. Its output is in
 # /var/log/cloud-init-output.log.
 
 # First, so that it runs whatever goes wrong below: delete the machine once the model has done no
@@ -36,4 +36,5 @@ if aws s3 ls "s3://$bucket/$model/SAVED.json"; then
   aws s3 sync --only-show-errors "s3://$bucket/$model" /opt/model && export MODEL_DIR=/opt/model
 fi
 echo "stage: downloading the server$([ -n "${MODEL_DIR:-}" ] || echo " and the model"), then loading the model"
+export SERVING=/opt/serving.sh
 if bash /opt/vllm.sh up "$model"; then echo "stage: model ready"; else echo "stage: FAILED to start the model"; fi
