@@ -14,7 +14,7 @@ backends:
   laptop:
     base_url: http://localhost:11434/v1
     context: 32768 # set in servers/ollama.sh
-  # vLLM on a rented GPU machine (servers/gpu.sh up <model>), or on this one's own GPU
+  # vLLM on a rented GPU machine (ai gpu up <model>), or on this one's own GPU
   # (servers/vllm.sh up <model>). It serves one model at a time.
   gpu:
     base_url: http://localhost:8000/v1
