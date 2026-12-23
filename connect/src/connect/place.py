@@ -17,7 +17,8 @@ class Place(Protocol):
         money, whatever `up` starts must also stop by itself, even if this computer is off."""
 
     def offer(self, catalog: dict[str, Any], model: str, command: list[str]) -> int:
-        """Start the model if the user agrees, then run the `ai` command on it."""
+        """Start the model if the user agrees, then run the `ai` command on it. Without a command, say
+        how other programs can use it."""
 
     def fits(self, needs: dict[str, Any]) -> bool:
         """Can it run a model that needs this (its `serve`)?"""

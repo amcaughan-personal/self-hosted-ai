@@ -176,6 +176,13 @@ def main() -> None:
         except ValueError as error:
             sys.exit(f"ai: {error}")
         return
+    if command[0] == "serve":  # what the menu's "Only run it" ends in, so not in the help
+        try:
+            sys.exit(PLACES[args.on].offer(catalog, args.model, []))
+        except (ValueError, RuntimeError) as error:
+            sys.exit(f"ai: {error}")
+        except KeyboardInterrupt:
+            sys.exit(130)
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
     if make := (MAKERS | {"session": _session, "transcribe": _transcribe}).get(command[0]):

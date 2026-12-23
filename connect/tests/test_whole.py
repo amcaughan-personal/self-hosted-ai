@@ -5,6 +5,7 @@ import os
 import pty
 import select
 import shutil
+import signal
 import subprocess
 import time
 
@@ -118,8 +119,8 @@ def made(tmp_path):
 def test_pictures_from_two_models_then_delete_the_machine(ai, server, tmp_path):
     you = ai("menu")
     you.choose("What would you like to do?")  # a picture
-    you.choose("How?")  # a new one
     you.choose("Which model?")
+    you.choose("What should it do?")  # a new one
     you.type("a red fox")
     you.see("Rent a machine for it? It's $1.86 an hour")
     you.keys(b"y\r")
@@ -162,7 +163,7 @@ def test_a_video_that_fails_leaves_the_session_open(ai, server, tmp_path):
     server.fail = True
     you = ai("menu")
     you.choose("What would you like to do?", 2)
-    you.choose("How?")
+    you.choose("What should it do?")
     you.type("a red fox runs")
     you.see("[y/N]")
     you.keys(b"y\r")
@@ -177,6 +178,20 @@ def test_a_video_that_fails_leaves_the_session_open(ai, server, tmp_path):
     assert you.end() == 0
     assert made(tmp_path) == ["director"]
     assert (tmp_path / "machine").exists() and list((tmp_path / "timers").iterdir())
+
+
+def test_a_model_is_run_for_other_programs_once_the_user_agrees(ai, server, tmp_path):
+    you = ai("menu")
+    you.choose("What would you like to do?")
+    you.choose("Which model?")
+    you.choose("What should it do?", 2)
+    you.see("[y/N]")
+    assert not (tmp_path / "machine").exists()
+    you.keys(b"y\r")
+    you.see(f"address {server.address}, model painter")
+    you.process.send_signal(signal.SIGINT)  # Ctrl-C
+    you.see("still running, at $1.86 an hour")
+    assert you.end() == 130
 
 
 def test_saying_no_rents_nothing(ai, server, tmp_path):

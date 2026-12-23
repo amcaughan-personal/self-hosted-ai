@@ -203,7 +203,7 @@ class Rented(ABC):
         return f"{self._dollars(size.type, 1)} an hour" if size else ""
 
     def about(self) -> tuple[str, str]:
-        return f"rented ({self.company})", "5-20 min"
+        return f"rented ({self.company})", "5-20 min wait"
 
     def running(self) -> list[str]:
         """The model on the rented machine, if there is one and the provider says so."""

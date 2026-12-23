@@ -57,7 +57,7 @@ VIDEO = [UP, ENTER]
     ("keys", "chosen"),
     [
         ([ENTER, DOWN, ENTER], ["opencode", "--model", "writer", *HOME]),
-        ([*PICTURE, ENTER, ENTER, "a fox\r"], ["session", "image", "a fox", "--model", "painter", *HOME]),
+        ([*PICTURE, ENTER, "a fox\r"], ["session", "image", "a fox", "--model", "painter", *HOME]),
         # Up from the first is the last. One model that can do it, in one place, isn't asked about.
         ([*VIDEO, ENTER, "x\r"], ["session", "video", "x", "--model", "director", *HOME]),
         ([ENTER, "\x1b", "\x1b"], []),
@@ -77,17 +77,34 @@ def test_a_model_that_doesnt_say_what_it_can_do_makes_new_things():
 
 
 def test_going_back_is_the_first_list_again():
-    chosen, _ = press(*PICTURE, LEFT, *VIDEO[1:], ENTER, ENTER, "x\r")
+    chosen, _ = press(*PICTURE, LEFT, ENTER, ENTER, "x\r")
     assert chosen == str(["session", "image", "x", "--model", "painter", *HOME])
 
 
+def test_going_back_from_what_to_do_is_the_models_again():
+    chosen, _ = press(*PICTURE, DOWN, ENTER, LEFT, ENTER, "x\r")
+    assert chosen == str(["session", "image", "x", "--model", "painter", *HOME])
+
+
+def test_a_model_can_be_run_for_other_programs():
+    models = {
+        "painter": {"makes": "images", "serve": {"gpu_memory": 48}},
+        "writer": {"serve": {"gpu_memory": 48}},
+    }
+    catalog = {"backends": {"ec2": {}}, "models": models}
+    for keys, name in (([ENTER], "writer"), ([DOWN, ENTER], "painter")):
+        chosen, shown = press(*keys, DOWN, ENTER, catalog=catalog)
+        assert chosen == str(["serve", "--model", name, "--on", "ec2"])
+        assert "Only run it, to use from other programs" in shown
+
+
 def test_the_menu_shows_only_what_the_models_can_do():
-    shown = press(*PICTURE, ENTER, ENTER, "it's a fox\r")[1]
+    shown = press(*PICTURE, DOWN, ENTER, LEFT, ENTER, "it's a fox\r")[1]
     assert "Redraw one in another style" in shown
     assert "Change only what I ask" not in shown  # no model here does
     assert "Speech" not in shown
     assert "painter   home  ready now  quick" in shown
-    assert "sketcher  home  ready now  rough" in shown
+    assert "in pencil" in shown
     assert """ai image 'it'"'"'s a fox' --model painter --on home""" in shown
 
 
@@ -127,8 +144,8 @@ def test_whats_running_is_offered_first():
     chosen, shown = press(ENTER, ENTER, "x\r", active=[("sketcher", "home")])
     assert "Carry on with sketcher, running on home" in shown
     assert chosen == str(["session", "image", "x", "--model", "sketcher", *HOME])
-    chosen, shown = press(UP, UP, *VIDEO[1:], ENTER, ENTER, "x\r", active=[("sketcher", "home")])
-    assert "home  running now  rough" in shown
+    chosen, shown = press(UP, UP, ENTER, ENTER, ENTER, "x\r", active=[("sketcher", "home")])
+    assert "running now" in shown
     assert chosen == str(["session", "image", "x", "--model", "sketcher", *HOME])
 
 
