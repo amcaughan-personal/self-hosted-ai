@@ -1,15 +1,17 @@
 """Where each model can run, and what's running now. Only this file knows which places `ai` can start
-a model in: another one, such as a Kubernetes cluster, is a module that does what place.py says, a line
-in PLACES, and a backend in config.toml."""
+a model in: another one, such as a Kubernetes cluster, does what place.py says (or if it rents machines,
+rented.py), and has a line in PLACES and a backend in config.toml."""
 
 from collections.abc import Iterator
 from typing import Any
 
-from connect import ec2, local
+from connect import local
 from connect.catalog import Connection, api_key, served
+from connect.ec2 import Ec2
 from connect.place import Place
 
-PLACES: dict[str, Place] = {"local": local, "ec2": ec2}  # by the name of the backend each starts. Free first
+# By the name of the backend each starts. Free first.
+PLACES: dict[str, Place] = {"local": local, "ec2": Ec2()}
 
 
 def places(catalog: dict[str, Any], model: str) -> dict[str, str]:

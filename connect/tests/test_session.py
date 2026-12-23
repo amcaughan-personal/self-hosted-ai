@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from connect import ec2, session
+from connect import session
 from connect.session import Session
+from connect.where import PLACES
 
 CATALOG = {
     "models": {
@@ -22,7 +23,7 @@ CATALOG = {
 @pytest.fixture
 def talk(monkeypatch, capsys):
     """Says these to a session. Gives the arguments of each thing it made, and what it showed."""
-    monkeypatch.setattr(ec2, "so_far", lambda: "")
+    monkeypatch.setattr(PLACES["ec2"], "so_far", lambda: "")
 
     def run(*said, model="painter", place="home", how="new", start=None, prompt="a fox", fail=()):
         made, lines = [], iter(said)
@@ -93,10 +94,10 @@ def test_only_what_the_model_can_do_is_offered(talk):
 @pytest.mark.parametrize(("row", "deleted"), [(0, []), (1, [["down"]]), (None, [])])
 def test_leaving_asks_about_the_rented_machine(talk, monkeypatch, row, deleted):
     asked = []
-    monkeypatch.setattr(ec2, "so_far", lambda: "12 min, about $0.37")
+    monkeypatch.setattr(PLACES["ec2"], "so_far", lambda: "12 min, about $0.37")
     monkeypatch.setattr(session, "pick", lambda title, options: asked.append(title) or row)
     calls = []
-    monkeypatch.setattr(ec2, "main", lambda _, arguments: calls.append(arguments))
+    monkeypatch.setattr(PLACES["ec2"], "main", lambda _, arguments: calls.append(arguments))
     talk(KeyboardInterrupt(), place="ec2")
     assert "12 min, about $0.37" in asked[0]
     assert calls == deleted
@@ -105,9 +106,9 @@ def test_leaving_asks_about_the_rented_machine(talk, monkeypatch, row, deleted):
 def test_switching_replaces_the_rented_machine_once_the_user_agrees(talk, monkeypatch):
     calls, became, rows = [], [], [1, 0]
     monkeypatch.setattr(session, "which_model", lambda models, *_: (next(iter(models)), "ec2"))
-    monkeypatch.setattr(ec2, "price", lambda *_: "$1 an hour")
+    monkeypatch.setattr(PLACES["ec2"], "price", lambda *_: "$1 an hour")
     monkeypatch.setattr(session, "pick", lambda title, options: rows.pop(0))
-    monkeypatch.setattr(ec2, "main", lambda _, arguments: calls.append(arguments) or 0)
+    monkeypatch.setattr(PLACES["ec2"], "main", lambda _, arguments: calls.append(arguments) or 0)
     monkeypatch.setattr(session, "_become", became.append)
     talk("/model", place="ec2")
     assert (calls, became) == ([], [])  # they chose to stay
