@@ -24,7 +24,7 @@ backends:
 #   about    a few words to choose it by, for `ai menu`
 #   context  the most tokens it can take per request
 #   makes    images, speech or video, if it doesn't write text
-#   from_picture  for video: it can start from a picture
+#   from_picture  for images and video: true if it can start from a picture, only if it has to
 #   settings what to send with every request for one of those
 #   voice    for speech: how to put a description of the voice in the text, if that's how it's told
 # and for one we can run on a GPU of our own:
@@ -62,12 +62,23 @@ models:
       gpu_memory: 48
   # Makes pictures: ai image
   z-image-turbo:
-    about: quick
+    about: quick; can redraw a picture in another style
     makes: images
+    from_picture: true
     settings: {num_inference_steps: 9, guidance_scale: 0} # what its makers recommend
     source: Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6
     serve:
       gpu_memory: 48 # 24 is only enough for pictures up to 1024x1024
+  # Changes a picture: ai image "<what to change>" --from <picture>
+  qwen-image-edit:
+    about: changes only what you ask for
+    makes: images
+    from_picture: only
+    settings: {num_inference_steps: 40, true_cfg_scale: 4.0, negative_prompt: " "} # its makers' own
+    source: Qwen/Qwen-Image-Edit-2511@6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9
+    serve:
+      gpu_memory: 48
+      memory: 64
   # Speaks: ai speech
   voxcpm2:
     about: many languages, and can copy a voice

@@ -43,10 +43,12 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
                 continue
             model, place, _ = found[row]
             start = []
-            if catalog["models"][model].get("from_picture"):
-                start = _start(output)
+            if from_picture := catalog["models"][model].get("from_picture"):
+                start = _start(output, from_picture == "only")
                 if start is None:
                     continue
+            if start and made == "images":
+                question = "What should change?"
             what = [input(f"{question}\n> ").strip()] if question else []
             if what == [""]:
                 continue
@@ -58,12 +60,13 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
     return []
 
 
-def _start(output: Path) -> list[str] | None:
-    """What to begin a video with: nothing, or a picture. None to go back."""
+def _start(output: Path, needed: bool) -> list[str] | None:
+    """What to begin with: nothing, unless a picture is needed, or a picture. None to go back."""
     recent = sorted(output.glob("*/*.png"), key=lambda path: path.stat().st_mtime, reverse=True)[:8]
     choices = ["Only your words", "A picture: type where it is"]
     choices += [f"{path.parent.name}/{path.name}" for path in recent]
-    match _pick("Begin with?", choices):
+    row = _pick("Begin with?", choices[needed:])
+    match row if row is None else row + needed:
         case None:
             return None
         case 0:

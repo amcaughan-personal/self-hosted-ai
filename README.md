@@ -104,6 +104,16 @@ output: ~/Pictures/ai
 
 When you're finished, `ai ec2 down`, as above.
 
+To change a picture you have, say what should be different:
+
+```bash
+ai image "make the jacket red" --from me.png
+ai image "an oil painting of a harbour" --from photo.jpg --model z-image-turbo --set strength=0.8
+```
+
+The first changes only that (`qwen-image-edit`). The second draws it again, keeping the rough layout: a
+higher `strength`, up to 1, keeps less, and 0.6 barely changes it.
+
 ### Make speech
 
 ```bash
@@ -202,6 +212,7 @@ ai ec2 up qwen3.8-27b -- opencode
 | `qwen4-35b` | `g6e.2xlarge`, 48 GB GPU | $2.24 an hour |
 | `wan2.2-5b` (videos) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 | `wan2.2-14b` (videos, slower and better) | `g6e.2xlarge`, 48 GB GPU, 64 GB memory | $2.24 an hour |
+| `qwen-image-edit` (changes pictures) | `g6e.2xlarge`, 48 GB GPU, 64 GB memory | $2.24 an hour |
 | `z-image-turbo` (pictures) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 
 It takes about 10 minutes to be ready. Closing OpenCode leaves the machine running:

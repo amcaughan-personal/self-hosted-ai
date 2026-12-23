@@ -19,11 +19,11 @@ CATALOG = {
 UP, DOWN, LEFT, ENTER = "\x1b[A", "\x1b[B", "\x1b[D", "\r"
 
 
-def press(*keys, output="/nowhere"):
+def press(*keys, output="/nowhere", catalog=CATALOG):
     """Run the menu in a real terminal and press these. Gives what it chose, and what was shown."""
     process, terminal = pty.fork()
     if not process:  # a new program, because pytest has replaced this one's input and output
-        choose = f"menu.choose({CATALOG}, Path({str(output)!r}))"
+        choose = f"menu.choose({catalog}, Path({str(output)!r}))"
         code = f"from pathlib import Path; from connect import menu; print('CHOSE', {choose})"
         os.execv(sys.executable, [sys.executable, "-c", code])
     shown = ""
@@ -89,3 +89,14 @@ def test_a_video_can_begin_with_a_picture(tmp_path):
     # A picture that isn't there: back to the first list, then leave.
     chosen, shown = press(*video, DOWN, ENTER, "/no.png\r", "q", output=tmp_path)
     assert (chosen, "no picture at /no.png" in shown) == ("[]", True)
+
+
+def test_a_model_that_only_changes_pictures_needs_one(tmp_path):
+    picture = tmp_path / "fox.png"
+    picture.touch()
+    painter = CATALOG["models"]["painter"] | {"from_picture": "only"}
+    catalog = CATALOG | {"models": CATALOG["models"] | {"painter": painter}}
+    chosen, shown = press(DOWN, ENTER, ENTER, ENTER, f"{picture}\r", "make it blue\r", catalog=catalog)
+    end = ["--model", "painter", "--on", "home"]
+    assert chosen == str(["image", "make it blue", "--from", str(picture), *end])
+    assert ("Only your words" in shown, "What should change?" in shown) == (False, True)
