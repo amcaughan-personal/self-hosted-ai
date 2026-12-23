@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
-# The `gpu` backend: a rented AWS machine with a 24 GB GPU, running vllm.sh. About $0.80 an hour.
+# The `gpu` backend: a rented AWS machine with a GPU, serving one model with vllm.sh.
 # It has no open ports; a tunnel makes it http://localhost:8000 here.
 #
-#   servers/gpu.sh up [--hours <n>]    rent one, for at most n hours (default 4), and connect
+#   servers/gpu.sh up <model> [--hours <n>] [-- <agent>...]
+#                                      rent one for at most n hours (default 4) and connect. With an
+#                                      agent, start it on the model, in this folder, once it's ready:
+#                                      servers/gpu.sh up qwen3.8-27b -- opencode
+#   servers/gpu.sh connect [-- <agent>...]    connect again to the one that's running
 #   servers/gpu.sh extend <n>          n more hours, up to 12 from now
 #   servers/gpu.sh status              is one running, and until when?
-#   servers/gpu.sh connect             reopen the tunnel
 #   servers/gpu.sh shell               a terminal on the machine
 #   servers/gpu.sh down                delete it now
+#
+#   gpt-oss-20b    about $0.80 an hour
+#   qwen3.8-27b    about $1.86 an hour
+#   qwen4-35b      about $2.24 an hour
 #
 # It's deleted at the deadline, or after 30 minutes without use, even if this computer is off.
 set -euo pipefail
@@ -16,7 +23,6 @@ shopt -s inherit_errexit # stop on errors inside $(...) too
 export AWS_REGION=us-east-2 AWS_PAGER=""
 name=self-hosted-ai-gpu # its launch template, tag and role; the timer and its role add -stop
 max_hours=12
-cents_per_hour=80
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=servers/timer.sh
 . "$here/timer.sh"
@@ -27,28 +33,56 @@ fail() {
 }
 
 usage() {
-  sed -n '2,13s/^# \{0,1\}//p' "$0"
+  sed -n '2,20s/^# \{0,1\}//p' "$0"
   exit 2
+}
+
+machine_for() { # <model>
+  case "$1" in
+    gpt-oss-20b) echo g6.xlarge ;;    # 24 GB GPU
+    qwen3.8-27b) echo g6e.xlarge ;;   # 48 GB GPU
+    qwen4-35b) echo g6e.2xlarge ;;    # 48 GB GPU, 64 GB of memory
+    *) return 1 ;;
+  esac
+}
+
+dollars() { # <hours> <machine type>
+  local cents
+  case "$2" in
+    g6.xlarge) cents=80 ;;
+    g6e.xlarge) cents=186 ;;
+    g6e.2xlarge) cents=224 ;;
+    *) fail "no price for $2" ;;
+  esac
+  printf '$%d.%02d' $(($1 * cents / 100)) $(($1 * cents % 100))
 }
 
 check_hours() {
   [[ "$1" =~ ^[1-9][0-9]?$ ]] && [ "$1" -le "$max_hours" ] || fail "hours must be a whole number from 1 to $max_hours"
 }
 
-# The machine's ID, or nothing. Fails if AWS can't be asked.
+# Sets $machine to the machine's ID, or nothing, and $type and $model. Fails if AWS can't be asked.
 find_machine() {
-  aws ec2 describe-instances --output text --query 'Reservations[].Instances[].InstanceId' \
-    --filters "Name=tag:Name,Values=$name" "Name=instance-state-name,Values=pending,running,stopping,stopped"
+  local found
+  # shellcheck disable=SC2016 # the backquotes are part of AWS's query language
+  found=$(aws ec2 describe-instances --output text \
+    --query 'Reservations[].Instances[].[InstanceId, InstanceType, Tags[?Key==`Model`].Value | [0]]' \
+    --filters "Name=tag:Name,Values=$name" "Name=instance-state-name,Values=pending,running,stopping,stopped")
+  read -r machine type model <<<"$found" || true
 }
 
 need_machine() {
-  machine=$(find_machine)
+  find_machine
   [ -n "$machine" ] || fail "no GPU machine is running"
 }
 
 need_plugin() {
   command -v session-manager-plugin >/dev/null ||
     fail "the tunnel needs AWS's Session Manager plugin: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
+}
+
+need_agent() { # [<agent>...]
+  [ $# -eq 0 ] || command -v ai >/dev/null || fail "starting an agent needs the ai command: see Setup in the README"
 }
 
 # When the timer deletes $machine, in seconds since 1970, or nothing if it has no timer.
@@ -68,100 +102,174 @@ set_deadline() { # <seconds since 1970>
   echo "It will be deleted at $(date -d "@$1" '+%a %H:%M'), or after 30 minutes without use."
 }
 
-dollars() { # <hours>
-  printf '$%d.%02d' $(($1 * cents_per_hour / 100)) $(($1 * cents_per_hour % 100))
-}
-
 delete_unprotected() {
   echo "gpu.sh: that didn't finish, so deleting the machine" >&2
-  [ -n "$machine" ] || machine=$(find_machine)
-  # shellcheck disable=SC2086 # one word per machine
-  [ -z "$machine" ] || aws ec2 terminate-instances --instance-ids $machine >/dev/null ||
+  [ -n "$machine" ] || find_machine
+  [ -z "$machine" ] || aws ec2 terminate-instances --instance-ids "$machine" >/dev/null ||
     echo "gpu.sh: COULDN'T DELETE $machine: delete it in the AWS console" >&2
 }
 
-launch() { # <hours>
-  local subnets subnet output
-  machine=$(find_machine)
-  [ -z "$machine" ] || fail "one is already running ($machine): use connect, extend or down"
+launch() { # <model> <hours>
+  local subnets subnet output tags waits=0
+  find_machine
+  [ -z "$machine" ] || fail "one is already running ($machine, with $model): use connect, extend or down"
+  model=$1 type=$(machine_for "$1")
   subnets=$(aws ec2 describe-subnets --filters Name=default-for-az,Values=true --query 'Subnets[].SubnetId' --output text)
+  tags="Tags=[{Key=Name,Value=$name},{Key=Repo,Value=amcaughan-personal/self-hosted-ai},{Key=Model,Value=$model}]"
 
   # From here until its timer is set, any failure (or Ctrl-C) deletes the machine.
   trap delete_unprotected EXIT
-  for subnet in $subnets; do
-    if output=$(aws ec2 run-instances --launch-template "LaunchTemplateName=$name" --subnet-id "$subnet" \
-      --user-data "$(boot_script)" --query 'Instances[0].InstanceId' --output text 2>&1); then
-      machine=$(grep -oE 'i-[0-9a-f]+' <<<"$output")
-      break
-    fi
-    # Each subnet is a different data centre: if one has no GPU free, another may.
-    [[ "$output" == *InsufficientInstanceCapacity* ]] || fail "$output"
+  while [ -z "$machine" ]; do
+    for subnet in $subnets; do
+      if output=$(aws ec2 run-instances --launch-template "LaunchTemplateName=$name" --instance-type "$type" \
+        --subnet-id "$subnet" --tag-specifications "ResourceType=instance,$tags" "ResourceType=volume,$tags" \
+        --user-data "$(boot_script)" --query 'Instances[0].InstanceId' --output text 2>&1); then
+        machine=$(grep -oE 'i-[0-9a-f]+' <<<"$output")
+        break
+      fi
+      # Each subnet is a different data centre: if one has no GPU free, another may.
+      [[ "$output" == *InsufficientInstanceCapacity* ]] || break
+    done
+    [ -z "$machine" ] || break
+    [[ "$output" != *InsufficientInstanceCapacity* ]] || fail "AWS has no free $type right now; try again later"
+    # The last machine uses up the account's GPU allowance until AWS has finished deleting it.
+    [[ "$output" == *VcpuLimitExceeded* ]] && [ $((waits++)) -lt 20 ] || fail "$output"
+    [ "$waits" -gt 1 ] || echo "Waiting for AWS to finish deleting the last machine; this can take several minutes."
+    sleep 30
   done
-  [ -n "$machine" ] || fail "AWS has no free GPU machine of this type right now; try again later"
-  echo "Started $machine: at most $(dollars "$1") for $1 h."
-  set_deadline $(($(date +%s) + $1 * 3600))
+  echo "Started $machine ($type) for $model: at most $(dollars "$2" "$type") for $2 h."
+  set_deadline $(($(date +%s) + $2 * 3600))
   trap - EXIT
 }
 
 boot_script() {
-  printf '#!/bin/bash\ncat >/opt/vllm.sh <<'\''VLLM'\''\n%s\nVLLM\n%s\n' "$(cat "$here/vllm.sh")" "$(cat "$here/gpu-boot.sh")"
+  local account file
+  account=$(aws sts get-caller-identity --query Account --output text)
+  echo '#!/bin/bash'
+  echo "model=$model bucket=self-hosted-ai-models-$account"
+  for file in vllm.sh saved-models.txt; do
+    printf "cat >/opt/%s <<'END_OF_FILE'\n%s\nEND_OF_FILE\n" "$file" "$(cat "$here/$file")"
+  done
+  cat "$here/gpu-boot.sh"
 }
 
-connect() {
-  local running
-  echo "Connecting. A new machine takes about 10 minutes to download and load the model."
-  echo "Ctrl-C closes the tunnel but leaves the machine running: servers/gpu.sh down deletes it."
-  (
-    until curl -s --max-time 5 http://localhost:8000/v1/models | grep -q gpt-oss-20b; do sleep 5; done
-    echo "Ready: ai opencode --model gpt-oss-20b --on gpu"
-  ) &
-  # shellcheck disable=SC2064 # this waiter, not a later one
-  trap "kill $! 2>/dev/null || true" EXIT
-  # Sessions close after a while without traffic, and can't open until the machine has started.
-  while true; do
+ready() { curl -s --max-time 5 http://localhost:8000/v1/models | grep -q "\"$model\""; }
+
+# Sessions close after a while without traffic, and can't open until the machine has started. One
+# opened too early can hang without an error, so each gets 20 seconds to open.
+tunnel() {
+  local own=$machine log session
+  log=$(mktemp)
+  while [ "$machine" = "$own" ] && kill -0 $$ 2>/dev/null; do # until this script has ended too
     aws ssm start-session --target "$machine" --document-name AWS-StartPortForwardingSession \
-      --parameters portNumber=8000,localPortNumber=8000 >/dev/null 2>&1 || true
+      --parameters portNumber=8000,localPortNumber=8000 >"$log" 2>&1 </dev/null &
+    session=$!
+    for _ in {1..20}; do
+      sleep 1
+      if grep -q "Waiting for connections" "$log" || ! kill -0 "$session" 2>/dev/null; then break; fi
+    done
+    if ! grep -q "Waiting for connections" "$log"; then
+      pkill -P "$session" || true # the plugin does the work, as a child of aws
+      kill "$session" 2>/dev/null || true
+    fi
+    wait "$session" || true
     sleep 5
-    running=$(find_machine)
-    [ -n "$running" ] || fail "the machine has been deleted"
+    find_machine
+  done
+  rm "$log"
+  echo "gpu.sh: the machine has been deleted" >&2
+}
+
+# What the machine last said it's doing: gpu-boot.sh's "stage:" lines, from AWS's copy of its
+# console, which works without the tunnel.
+stage() {
+  aws ec2 get-console-output --latest --instance-id "$machine" --query Output --output text 2>/dev/null |
+    grep -oE 'stage: .*' | tail -n 1 | cut -c8- | tr -d '\r'
+}
+
+wait_until_ready() {
+  local now="" last="" checks=0 unreachable=0
+  until ready; do
+    kill -0 "$tunnel" 2>/dev/null || exit 1
+    if [ $((checks++ % 6)) -eq 0 ]; then # every 30 seconds
+      now=$(stage || true)
+      [ -z "$now" ] || [ "$now" = "$last" ] || echo "$(date +%H:%M) $now"
+      last=$now
+      [[ "$now" != FAILED* ]] || fail "the model didn't start. To look: servers/gpu.sh shell. To delete the machine: servers/gpu.sh down"
+      [ "$now" != "model ready" ] || [ $((unreachable++)) -ne 4 ] ||
+        fail "the model is ready, but the tunnel isn't getting through. Try: servers/gpu.sh connect"
+    fi
+    sleep 5
   done
 }
 
-case "${1:-}" in
+connect() { # [<agent>...]
+  echo "Connecting to $model. A new machine takes about 10 minutes to load it."
+  set -m # gives the tunnel its own process group, so that closing it closes all of it
+  tunnel &
+  tunnel=$!
+  set +m
+  trap 'kill -- "-$tunnel" 2>/dev/null || true
+    echo "Disconnected. The machine is still running unless it says otherwise: servers/gpu.sh down deletes it."' EXIT
+  trap 'exit 1' HUP TERM # the terminal was closed: runs the line above
+  wait_until_ready
+  if [ $# -gt 0 ]; then
+    ai "$@" --model "$model" --on gpu
+  else
+    echo "Ready. In another terminal: ai opencode --model $model --on gpu"
+    echo "Ctrl-C disconnects, but leaves the machine running."
+    wait "$tunnel"
+  fi
+}
+
+command=${1:-}
+[ $# -eq 0 ] || shift
+machine="" type="" model=""
+case "$command" in
   up)
-    hours=4
-    if [ $# -gt 1 ]; then
-      { [ "$2" = --hours ] && [ $# -eq 3 ]; } || usage
-      hours=$3
+    [ $# -gt 0 ] || usage
+    wanted=$1 hours=4
+    shift
+    machine_for "$wanted" >/dev/null || usage
+    if [ "${1:-}" = --hours ]; then
+      hours=${2:-}
+      shift $(($# > 1 ? 2 : 1))
     fi
     check_hours "$hours"
+    [ $# -eq 0 ] || { [ "$1" = -- ] && shift; } || usage
     need_plugin
-    launch "$hours"
-    connect
+    need_agent "$@"
+    launch "$wanted" "$hours"
+    connect "$@"
+    ;;
+  connect)
+    [ $# -eq 0 ] || { [ "$1" = -- ] && shift; } || usage
+    need_plugin
+    need_agent "$@"
+    need_machine
+    connect "$@"
     ;;
   extend)
-    check_hours "${2:-}"
+    check_hours "${1:-}"
     need_machine
     now=$(date +%s)
     until=$(deadline)
-    until=$((${until:-$now} + $2 * 3600))
+    until=$((${until:-$now} + $1 * 3600))
     [ "$until" -le $((now + max_hours * 3600)) ] || fail "that's more than $max_hours hours from now"
-    echo "$2 more h: at most $(dollars "$2") more."
+    echo "$1 more h: at most $(dollars "$1" "$type") more."
     set_deadline "$until"
     ;;
   status)
-    machine=$(find_machine)
+    find_machine
     [ -n "$machine" ] || { echo "No GPU machine is running."; exit 0; }
     until=$(deadline)
     [ -n "$until" ] || fail "$machine is running WITHOUT a deadline: use extend or down"
-    echo "$machine is running until $(date -d "@$until" '+%a %H:%M'), or 30 minutes without use."
+    echo "$machine is running $model until $(date -d "@$until" '+%a %H:%M'), or 30 minutes without use."
     ;;
-  connect) need_plugin; need_machine; connect ;;
   shell) need_plugin; need_machine; exec aws ssm start-session --target "$machine" ;;
   down)
     need_machine
-    # shellcheck disable=SC2086 # one word per machine
-    aws ec2 terminate-instances --instance-ids $machine >/dev/null
+    aws ec2 terminate-instances --instance-ids "$machine" >/dev/null
     echo "Deleted $machine."
     # Its timer would only try to delete a machine that's gone, but there's no reason to keep it.
     aws scheduler delete-schedule --name "$name-stop" >/dev/null 2>&1 || true

@@ -3,8 +3,9 @@ variable "name" {
   type        = string
 }
 
-variable "instance_type" {
-  type = string
+variable "models_bucket" {
+  description = "Name of the bucket of saved models, without the account ID it ends with."
+  type        = string
 }
 
 variable "disk_gb" {

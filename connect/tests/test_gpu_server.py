@@ -20,7 +20,8 @@ if [ "$2" = "${FAIL:-}" ]; then echo "${ERROR:-AccessDenied}" >&2; exit 1; fi
 case "$2" in
   describe-instances) cat "$STATE/machine" 2>/dev/null || true ;;
   describe-subnets) printf 'subnet-a\\tsubnet-b\\n' ;;
-  run-instances) name=--user-data arg "$@" >"$STATE/user-data"; echo i-0abc | tee "$STATE/machine" ;;
+  run-instances) name=--user-data arg "$@" >"$STATE/user-data"; name=--instance-type arg "$@" >"$STATE/type"
+    echo "i-0abc g6e.xlarge qwen3.8-27b" >"$STATE/machine"; echo i-0abc ;;
   terminate-instances) rm "$STATE/machine" ;;
   get-caller-identity) echo 123456789012 ;;
   list-schedules) [ ! -f "$STATE/timer" ] || echo self-hosted-ai-gpu-stop ;;
@@ -29,7 +30,11 @@ case "$2" in
     name=--target arg "$@" >"$STATE/target"
     printf '%s\\t%s\\n' "$(name=--schedule-expression arg "$@")" "$(cat "$STATE/target")" >"$STATE/timer" ;;
   delete-schedule) rm "$STATE/timer" ;;
-  start-session) rm -f "$STATE/machine" ;; # so that `connect` ends
+  get-console-output) cat "$STATE/console" 2>/dev/null || true ;;
+  start-session)
+    if [ -f "$STATE/console" ]; then echo "Waiting for connections"; exec /bin/sleep 60; fi
+    if [ -f "$STATE/hang" ]; then rm "$STATE/hang"; exec /bin/sleep 60; fi
+    rm -f "$STATE/machine" ;; # so that `connect` ends
 esac
 """
 
@@ -59,7 +64,7 @@ def gpu(tmp_path):
 
 
 def running(tmp_path):
-    (tmp_path / "machine").write_text("i-0abc\n")
+    (tmp_path / "machine").write_text("i-0abc g6.xlarge gpt-oss-20b\n")
 
 
 def calls(tmp_path):
@@ -73,8 +78,8 @@ def hours_left(tmp_path):
 
 
 def test_up_sets_a_deadline_for_that_machine(gpu, tmp_path):
-    result = gpu("up", "--hours", "2")
-    assert "at most $1.60 for 2 h" in result.stdout
+    result = gpu("up", "qwen3.8-27b", "--hours", "2")
+    assert "at most $3.72 for 2 h" in result.stdout
     assert hours_left(tmp_path) == pytest.approx(2, abs=0.05)
     target = json.loads((tmp_path / "target").read_text())
     assert json.loads(target["Input"]) == {"InstanceIds": ["i-0abc"]}
@@ -83,22 +88,28 @@ def test_up_sets_a_deadline_for_that_machine(gpu, tmp_path):
 
 @pytest.mark.parametrize("action", ["create-schedule", "list-schedules", "get-caller-identity"])
 def test_a_machine_whose_deadline_cant_be_set_is_deleted(gpu, tmp_path, action):
-    assert gpu("up", FAIL=action).returncode != 0
+    assert gpu("up", "qwen3.8-27b", FAIL=action).returncode != 0
     assert "ec2 terminate-instances" in calls(tmp_path)
     assert not (tmp_path / "machine").exists()
 
 
 def test_up_tries_each_data_centre_only_when_one_is_full(gpu, tmp_path):
-    result = gpu("up", FAIL="run-instances", ERROR="InsufficientInstanceCapacity")
-    assert "no free GPU machine" in result.stderr
+    result = gpu("up", "qwen3.8-27b", FAIL="run-instances", ERROR="InsufficientInstanceCapacity")
+    assert "no free g6e.xlarge" in result.stderr
     assert calls(tmp_path).count("run-instances") == 2
-    gpu("up", FAIL="run-instances")
+    gpu("up", "qwen3.8-27b", FAIL="run-instances")
     assert calls(tmp_path).count("run-instances") == 3
+
+
+def test_up_waits_for_the_last_machine_to_be_deleted(gpu, tmp_path):
+    result = gpu("up", "qwen3.8-27b", FAIL="run-instances", ERROR="VcpuLimitExceeded")
+    assert result.stdout.count("Waiting for AWS to finish deleting") == 1
+    assert calls(tmp_path).count("run-instances") == 21
 
 
 def test_only_one_machine_at_a_time(gpu, tmp_path):
     running(tmp_path)
-    assert "already running" in gpu("up").stderr
+    assert "already running" in gpu("up", "qwen3.8-27b").stderr
     assert "run-instances" not in calls(tmp_path)
     assert (tmp_path / "machine").exists()
 
@@ -115,11 +126,53 @@ def test_extend_adds_to_the_deadline(gpu, tmp_path):
 def test_an_earlier_machines_timer_doesnt_count(gpu, tmp_path):
     running(tmp_path)
     gpu("extend", "9")
-    (tmp_path / "machine").write_text("i-0def\n")
+    (tmp_path / "machine").write_text("i-0def g6.xlarge gpt-oss-20b\n")
     assert "WITHOUT a deadline" in gpu("status").stderr
     gpu("extend", "1")
     assert hours_left(tmp_path) == pytest.approx(1, abs=0.05)
-    assert "is running until" in gpu("status").stdout
+    assert "is running gpt-oss-20b until" in gpu("status").stdout
+
+
+def test_up_can_start_an_agent_on_the_model(gpu, tmp_path):
+    (tmp_path / "curl").write_text('#!/bin/sh\necho \'{"id":"qwen3.8-27b"}\'\n')
+    (tmp_path / "ai").write_text('#!/bin/sh\necho "ai $*"\n')
+    (tmp_path / "ai").chmod(0o755)
+    result = gpu("up", "qwen3.8-27b", "--hours", "1", "--", "opencode", "run", "hi")
+    assert "ai opencode run hi --model qwen3.8-27b --on gpu" in result.stdout
+    assert (tmp_path / "type").read_text() == "g6e.xlarge\n"
+    boot = (tmp_path / "user-data").read_text()
+    assert "model=qwen3.8-27b bucket=self-hosted-ai-models-123456789012" in boot
+    assert len(boot) < 16_000  # AWS's limit
+
+
+def test_a_tunnel_that_hangs_is_replaced(gpu, tmp_path):
+    running(tmp_path)
+    (tmp_path / "hang").touch()
+    assert "has been deleted" in gpu("connect").stderr
+    assert calls(tmp_path).count("start-session") == 2
+
+
+@pytest.mark.parametrize(
+    ("stage", "problem"),
+    [
+        ("FAILED to start the model", "the model didn't start"),
+        ("model ready", "tunnel isn't getting through"),
+    ],
+)
+def test_connect_says_whats_wrong_instead_of_waiting(gpu, tmp_path, stage, problem):
+    running(tmp_path)
+    (tmp_path / "console").write_text(
+        f"[1.0] cloud-init[9]: stage: loading\n[2.0] cloud-init[9]: stage: {stage}\n"
+    )
+    result = gpu("connect")
+    assert stage in result.stdout
+    assert problem in result.stderr
+
+
+@pytest.mark.parametrize("arguments", [[], ["gpt-9"], ["qwen3.8-27b", "opencode"]])
+def test_up_with_the_wrong_arguments_explains_itself(gpu, tmp_path, arguments):
+    assert "servers/gpu.sh up <model>" in gpu("up", *arguments).stdout
+    assert calls(tmp_path) == ""
 
 
 def test_down_deletes_the_machine_and_its_timer(gpu, tmp_path):
@@ -132,7 +185,7 @@ def test_down_deletes_the_machine_and_its_timer(gpu, tmp_path):
 
 @pytest.mark.parametrize("hours", ["0", "13", "1.5", "-1", "two", ""])
 def test_hours_are_checked_before_anything_starts(gpu, tmp_path, hours):
-    assert "whole number from 1 to 12" in gpu("up", "--hours", hours).stderr
+    assert "whole number from 1 to 12" in gpu("up", "qwen3.8-27b", "--hours", hours).stderr
     assert calls(tmp_path) == ""
 
 

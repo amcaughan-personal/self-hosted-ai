@@ -14,10 +14,10 @@ backends:
   laptop:
     base_url: http://localhost:11434/v1
     context: 32768 # set in servers/ollama.sh
-  # vLLM on a rented GPU machine (servers/gpu.sh up), or on this one's own GPU (servers/vllm.sh up)
+  # vLLM on a rented GPU machine (servers/gpu.sh up <model>), or on this one's own GPU
+  # (servers/vllm.sh up <model>). It serves one model at a time.
   gpu:
     base_url: http://localhost:8000/v1
-    context: 32768 # set in servers/vllm.sh
 
 # A model, and what each backend that has it calls it. The first is used when --on isn't given.
 models:
@@ -28,6 +28,15 @@ models:
       bedrock: openai.gpt-oss-20b-1:0
       laptop: gpt-oss:20b
       gpu: gpt-oss-20b
+  # The best that one 48 GB GPU can run.
+  qwen4-35b:
+    context: 128000
+    ids:
+      gpu: qwen4-35b
+  qwen3.8-27b:
+    context: 128000
+    ids:
+      gpu: qwen3.8-27b
   # Large open models, for real coding work: too big to run at home, but any host can serve them.
   kimi-k3.1:
     context: 128000

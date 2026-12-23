@@ -1,6 +1,7 @@
-# shellcheck shell=bash
-# What a rented GPU machine runs when it first starts, as root. gpu.sh sends it, with vllm.sh
-# already saved as /opt/vllm.sh. Its output is in /var/log/cloud-init-output.log.
+# shellcheck shell=bash disable=SC2154
+# What a rented GPU machine runs when it first starts, as root. gpu.sh sends it, after setting
+# $model and $bucket and saving vllm.sh and saved-models.txt in /opt. Its output is in
+# /var/log/cloud-init-output.log.
 
 # First, so that it runs whatever goes wrong below: delete the machine once the model has done no
 # work for 30 minutes, or never came up. Shutting down deletes it (see the launch template).
@@ -23,7 +24,15 @@ systemd-run --unit=stop-when-idle bash /opt/stop-when-idle.sh
 systemctl mask --now ecs
 
 # Session Manager's agent: the only way in.
-dnf install -y amazon-ssm-agent
+dnf install -y amazon-ssm-agent awscli-2
 systemctl enable --now amazon-ssm-agent
 
-bash /opt/vllm.sh up
+# The "stage:" lines are what gpu.sh shows while it waits.
+# Our saved copy of the model, if there is one; otherwise vllm.sh downloads the original.
+if aws s3 ls "s3://$bucket/$model/SAVED.json"; then
+  echo "stage: copying the model from our bucket"
+  aws configure set default.s3.max_concurrent_requests 40
+  aws s3 sync --only-show-errors "s3://$bucket/$model" /opt/model && export MODEL_DIR=/opt/model
+fi
+echo "stage: downloading the server$([ -n "${MODEL_DIR:-}" ] || echo " and the model"), then loading the model"
+if bash /opt/vllm.sh up "$model"; then echo "stage: model ready"; else echo "stage: FAILED to start the model"; fi

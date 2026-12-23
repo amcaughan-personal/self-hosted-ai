@@ -59,15 +59,29 @@ Then `ai` works from any folder. OpenCode is on the PATH inside this repo; for e
 
 ## The rented GPU
 
-`servers/gpu.sh up` starts an AWS machine with a 24 GB GPU (`g6.xlarge`, about $0.80 an hour)
-running [vLLM](https://docs.vllm.ai), and connects to it. It takes about 10 minutes to be ready.
+One command rents an AWS machine with a GPU, loads a model on it, and opens OpenCode here, in the
+folder you're in, using that model:
 
 ```bash
-servers/gpu.sh up --hours 2      # rent it for at most 2 hours (default 4), and connect
-ai opencode --model gpt-oss-20b --on gpu      # in another terminal
-servers/gpu.sh extend 3          # 3 more hours, up to 12 from now
-servers/gpu.sh down              # delete it now
+servers/gpu.sh up qwen3.8-27b -- opencode
 ```
+
+| Model | Machine | About |
+|---|---|---|
+| `gpt-oss-20b` | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
+| `qwen3.8-27b` | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
+| `qwen4-35b` | `g6e.2xlarge`, 48 GB GPU | $2.24 an hour |
+
+It takes about 10 minutes to be ready. Closing OpenCode leaves the machine running:
+
+```bash
+servers/gpu.sh connect -- opencode     # carry on
+servers/gpu.sh extend 3                # 3 more hours, up to 12 from now
+servers/gpu.sh down                    # delete it now
+```
+
+Without `-- opencode` it only connects, and any agent can use it from another terminal
+(`ai <agent> --model <model> --on gpu`).
 
 It can't be forgotten about. Whichever comes first deletes it:
 
@@ -77,10 +91,10 @@ It can't be forgotten about. Whichever comes first deletes it:
 
 It has no open ports. The connection is an AWS Session Manager tunnel, which needs an AWS session
 and [its plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
-Nothing on the machine is kept: each one downloads the model again.
+Nothing on the machine is kept: each one loads the model from its saved copy (below).
 
 `servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
-its own NVIDIA GPU (24 GB), run it directly: it's the same `gpu` backend.
+its own NVIDIA GPU, run it directly: it's the same `gpu` backend.
 
 ## Saved models
 
@@ -213,8 +227,8 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this laptop and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
    per run.
-3. **A rented GPU.** Built: `servers/gpu.sh`. Still to come: starting from
-   the saved copy of a model, and bigger models on bigger machines.
+3. **A rented GPU.** Built: `servers/gpu.sh`. Still to come: bigger
+   models on bigger machines.
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on
    Bedrock, then with a model server beside the task in the same pod, on a GPU node that exists
    only while it runs.

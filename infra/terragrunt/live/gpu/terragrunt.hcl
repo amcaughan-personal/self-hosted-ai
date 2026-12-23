@@ -9,6 +9,6 @@ terraform {
 
 inputs = {
   name          = "self-hosted-ai-gpu"
-  instance_type = "g6.xlarge" # one 24 GB NVIDIA L4, about $0.80 an hour
-  disk_gb       = 100
+  disk_gb       = 200
+  models_bucket = "self-hosted-ai-models"
 }

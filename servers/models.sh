@@ -77,7 +77,7 @@ save() { # <name>...
   tags="Tags=[{Key=Name,Value=$name},{Key=Repo,Value=amcaughan-personal/self-hosted-ai}]"
   trap delete_unprotected EXIT # until its timer is set
   output=$(aws ec2 run-instances --launch-template LaunchTemplateName=self-hosted-ai-gpu \
-    --instance-type c7gn.xlarge --iam-instance-profile "Name=$name" \
+    --instance-type c7gn.xlarge --iam-instance-profile "Arn=arn:aws:iam::$account:instance-profile/$name" \
     --image-id resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64 \
     --tag-specifications "ResourceType=instance,$tags" "ResourceType=volume,$tags" \
     --user-data "$(boot_script "$commands")" --query 'Instances[0].InstanceId' --output text)
@@ -101,7 +101,8 @@ list() {
 }
 
 [ $# -gt 0 ] || usage
-bucket=self-hosted-ai-models-$(aws sts get-caller-identity --query Account --output text)
+account=$(aws sts get-caller-identity --query Account --output text)
+bucket=self-hosted-ai-models-$account
 case "$1" in
   save)
     shift
