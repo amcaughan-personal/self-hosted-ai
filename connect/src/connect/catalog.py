@@ -22,9 +22,9 @@ class Connection:
     backend: str
     base_url: str
     model_id: str  # what the backend calls it
-    context: int  # tokens; 0 for a model that makes images or speech
+    context: int  # tokens; 0 for a model that makes something else
     api_key: str = field(repr=False)
-    settings: dict[str, Any] = field(default_factory=dict)  # sent with every request for an image or speech
+    settings: dict[str, Any] = field(default_factory=dict)  # sent with every request, unless it makes text
     voice: str = ""  # how to put a description of the voice in the text, for a model that needs that
 
 
@@ -42,7 +42,7 @@ def load_catalog(path: Path, own: Path | None = None) -> dict[str, Any]:
 
 
 def makes(catalog: dict[str, Any], model: str) -> str:
-    """What a model makes: text, images or speech."""
+    """What a model makes: text, images, speech or video."""
     return catalog["models"].get(model, {}).get("makes", "text")
 
 

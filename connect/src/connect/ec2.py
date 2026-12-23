@@ -421,15 +421,23 @@ class Tunnel:
             self._open_once()
             if self._closing.wait(0):
                 return
-            time.sleep(5)
             try:
-                found = _find_machine()
+                deleted = self._is_deleted()
             except Ec2Error as error:
                 self.ended = f"lost touch with AWS: {error}"
                 return
-            if not found or found.id != self.machine.id:
+            if deleted:
                 self.ended = "the machine has been deleted"
                 return
+
+    def _is_deleted(self) -> bool:
+        """AWS's list can miss a running machine for a moment, so it takes a few looks to be sure."""
+        for _ in range(4):
+            time.sleep(5)
+            found = _find_machine()
+            if found and found.id == self.machine.id:
+                return False
+        return True
 
     def _open_once(self) -> None:
         ports = f"portNumber=8000,localPortNumber={self.port}"

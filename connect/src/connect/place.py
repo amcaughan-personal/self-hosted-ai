@@ -13,7 +13,11 @@ def ask(question: str) -> bool:
 
 
 def example(catalog: dict[str, Any], model: str, backend: str) -> str:
-    commands = {"images": 'ai image "a red fox"', "speech": 'ai speech "Hello there."'}
+    commands = {
+        "images": 'ai image "a red fox"',
+        "speech": 'ai speech "Hello there."',
+        "video": 'ai video "a red fox running"',
+    }
     command = commands.get(makes(catalog, model), "ai opencode")
     return f"{command} --model {model} --on {backend}"
 
