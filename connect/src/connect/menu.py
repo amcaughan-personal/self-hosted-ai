@@ -20,9 +20,14 @@ KINDS = [  # what a model makes, how the menu puts it, and its command
     ("text", "Chat or code, in this folder", "opencode"),
     ("images", "Picture", "image"),
     ("speech", "Speech", "speech"),
+    ("music", "Music", "music"),
     ("video", "Video", "video"),
 ]
-ENDINGS = {"picture": (".png", ".jpg", ".jpeg", ".webp"), "recording": (".wav", ".mp3")}
+ENDINGS = {
+    "picture": (".png", ".jpg", ".jpeg", ".webp"),
+    "recording": (".wav", ".mp3"),
+    "lyrics": (".txt",),
+}
 KEYS = {
     b"\x1b[A": "up", b"\x1bOA": "up", b"k": "up",
     b"\x1b[B": "down", b"\x1bOB": "down", b"j": "down",
@@ -85,7 +90,7 @@ def _make(
     prompt = input(f"{action.question}\n> ").strip()
     if not prompt:
         return None
-    given = ["--like" if kind == "speech" else "--from", str(start), "--how", action.name] if start else []
+    given = [action.flag, str(start), "--how", action.name] if start else []
     place = ["--model", short_name(catalog, found[0]), "--on", found[1]]
     print(
         f"The same without the menu:\n  ai {shlex.join([command, prompt, *given, *place])}\n", file=sys.stderr
@@ -94,14 +99,15 @@ def _make(
 
 
 def begin_with(output: Path, needs: str) -> Path | None:
-    """A picture or a recording: one made lately, or wherever the user says. None to go back."""
+    """A picture, a recording or lyrics: one made lately, or wherever the user says. None to go back."""
     made = [path for path in output.glob("*/*") if path.suffix in ENDINGS[needs]]
     recent = sorted(made, key=lambda path: path.stat().st_mtime, reverse=True)[:2]
     choices = [f"{path.parent.name}/{path.name}" for path in recent]
-    row = pick(f"Which {needs}?", [*choices, "Another: type where it is"])
+    row = pick(f"Which {needs}?", [*choices, "Another: type where it is"]) if recent else 0
     if row is None or row < len(recent):
         return None if row is None else recent[row]
-    while typed := input("Where is it?\n> ").strip().strip("'\""):
+    where = "Which text file are they in?" if needs == "lyrics" else "Where is it?"
+    while typed := input(f"{where}\n> ").strip().strip("'\""):
         path = Path(typed).expanduser()
         if path.is_file():
             return path

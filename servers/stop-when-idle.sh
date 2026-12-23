@@ -26,9 +26,9 @@ while sleep 60; do
   elif [ -n "$ready" ]; then
     # Tokens for a model that writes, finished requests for one that makes something else.
     metrics=$(curl -s --max-time 10 "$server/metrics")
-    now=$(grep -E '^vllm(:(prompt|generation)_tokens|_omni:requests_success)_total' <<<"$metrics")
+    now=$(grep -E '^[a-z_]+:(prompt_tokens|generation_tokens|requests_success)_total' <<<"$metrics")
     # Or it's in the middle of something: a video can take longer than 30 minutes.
-    if [ "$now" != "$work" ] || grep -qE '^vllm(_omni)?:num_requests_(running|waiting).*} [1-9]' <<<"$metrics"; then
+    if [ "$now" != "$work" ] || grep -qE '^[a-z_]+:num_requests_(running|waiting).*} [1-9]' <<<"$metrics"; then
       work=$now idle=0
     fi
   else

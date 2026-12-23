@@ -116,7 +116,7 @@ def _up(catalog: dict[str, Any], model: str) -> None:
     serve = entry.get("serve")
     small = entry.get("ids", {}).get("local")
     if serve and fits(serve):
-        command = [SERVERS / f"{serve.get('server', 'vllm')}.sh", "up", model]
+        command = [SERVERS / f"{serve.get('server', 'gpu')}.sh", "up", model]
     elif small:
         command = [SERVERS / "ollama.sh", "up", small]
     elif serve:
@@ -137,5 +137,5 @@ def _has() -> str:
 
 
 def _down() -> None:
-    for server in ("ollama.sh", "vllm.sh", "container.sh"):
+    for server in ("ollama.sh", "gpu.sh", "container.sh"):
         subprocess.run([SERVERS / server, "down"], capture_output=True)

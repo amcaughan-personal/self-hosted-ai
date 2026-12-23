@@ -6,6 +6,7 @@ Each model has a folder here, named after it:
 |---|---|
 | `model.toml` | everything about the model (below) |
 | `Dockerfile` | the server that runs it, with its options, if we can run it ourselves |
+| `server.py` | the model's half of a server of our own, if vLLM can't run it (`servers/custom.py`) |
 | `prompt.md` | how to write its prompts, if it has a `writer` |
 
 Other files are for the Dockerfile to copy in.
@@ -23,7 +24,7 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 - `alias`: a shorter name, such as `wan-big`. It works wherever the full name does, and is what lists and the
   menu show. Saved copies and output folders keep the full name.
 - `about`: a few words to choose it by.
-- `makes`: `images`, `speech`, `video` or `transcripts`, if it doesn't write text.
+- `makes`: `images`, `speech`, `music`, `video` or `transcripts`, if it doesn't write text.
 - `default`: `true` for the one to use when `--model` isn't given. One for each thing that models make.
 - `ids`: what each backend that has it calls it. The first is used when `--on` isn't given. A model with
   `serve` is also on `ec2`, and on `local` if this computer has a big enough GPU.
@@ -37,7 +38,7 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
   of something it `does` are only for that.
 - `does`: what it can do, if that's more than making something `new` from words. A list, or a few words
   about how it does each. For images: `new`, `change` a picture, `redraw` one in another style. For
-  speech: `new`, `copy-voice`. For video: `new`, `animate` a picture. The menu is made from these.
+  speech: `new`, `copy-voice`. For music: `new`, or a `song` with your lyrics. For video: `new`, `animate` a picture. The menu is made from these.
 - `choices`: settings that the menu offers, with the values to pick from.
 - `voice`: for speech, how to put a description of the voice in the text, if that's how it's told.
 - `writer`: for video, a text model that turns your sentence into the prompt, for one that doesn't take
@@ -56,5 +57,5 @@ For one that we can run ourselves:
 
 - `source`: where it comes from, at an exact version: a Hugging Face `model@commit`.
 - `serve`: the GPU memory (`gpu_memory`) and ordinary memory (`memory`) it needs, in GB. `server` is the script in
-  `servers/` that runs it: `vllm` if it isn't given, or `container` for a small one whose `Dockerfile` is its
+  `servers/` that runs it: `gpu` if it isn't given, or `container` for a small one whose `Dockerfile` is its
   whole server. That one runs only on this computer.

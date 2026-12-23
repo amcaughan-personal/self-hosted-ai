@@ -81,7 +81,7 @@ def test_a_slow_start_is_left_alone_but_not_for_ever(after):
 
 @pytest.mark.parametrize(
     "working",
-    [busy("vllm"), busy("vllm_omni"), busy("vllm_omni", "waiting")],
+    [busy("vllm"), busy("vllm_omni"), busy("vllm_omni", "waiting"), busy("custom")],
 )
 def test_a_long_request_isnt_idle(after, working):
     assert after([READY], repeat(working, 50), repeat(WAITS, 20))[0] is None

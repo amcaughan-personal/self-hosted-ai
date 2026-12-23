@@ -54,7 +54,7 @@ def short_name(catalog: dict[str, Any], model: str) -> str:
 
 
 def makes(catalog: dict[str, Any], model: str) -> str:
-    """What a model makes: text, images, speech, video or transcripts."""
+    """What a model makes: text, images, speech, music, video or transcripts."""
     return catalog["models"].get(model, {}).get("makes", "text")
 
 

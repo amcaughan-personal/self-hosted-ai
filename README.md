@@ -147,6 +147,16 @@ It offers to rent a machine if one isn't running. `--voice` describes a voice, a
 different one each time. When you like one, keep using it by giving its file to `--like`. The files
 go in `~/ai-output` and hold what made them, as with pictures.
 
+### Make music
+
+```bash
+ai music "slow jazz piano with brushed drums, a rainy evening"
+ai music "upbeat synthwave, female voice" --lyrics song.txt --seconds 120
+```
+
+Name the style, instruments, mood and voice. Lyrics go in a text file, where lines like `[verse]` and `[chorus]`
+say what each part is. Without them, it's an instrumental.
+
 ### Make videos
 
 ```bash
@@ -206,7 +216,7 @@ Each part knows only the contract with the next, so any of them can be replaced:
   for it: the version, options, and anything else it needs. The machine that runs the model builds it.
 - **`config.toml`** says which backends exist. Agents and tasks never name one.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
-  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, speech, video and transcripts, it's
+  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, speech, music, video and transcripts, it's
   OpenAI's APIs for those.)
   There is no gateway in between to run or secure.
 - **What builds up over time is plain files in git:** tasks here; skills in
@@ -247,7 +257,7 @@ ai ec2 up qwen3.8-27b -- opencode
 | Model | Machine | About |
 |---|---|---|
 | `gpt-oss-20b` | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
-| `voxcpm2` (speech) | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
+| `voxcpm2` (speech), `ace-step-1.5` (music) | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
 | `qwen3.8-27b` | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 | `qwen4-35b` | `g6e.2xlarge`, 48 GB GPU | $2.24 an hour |
 | `wan2.2-5b` (videos) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
@@ -279,7 +289,7 @@ and [its plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/se
 Nothing on the machine is kept, so each one starts by fetching the model and its server: from our saved
 copies (below) if they have the exact version, and otherwise from where they're published.
 
-`servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
+`servers/gpu.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
 its own NVIDIA GPU, `ai local` runs it.
 
 ## Saved copies
@@ -355,8 +365,13 @@ under `serve`, and a `Dockerfile` that is its whole server (see `servers/contain
    The model's place goes between the two. Run it as the image's `vllm` user, not root. Other files
    in the folder can be copied in.
 
+**If vLLM can't run it**, write its server: a `server.py` in its folder with two functions, `load` and `make`.
+Everything else that a server needs is in `servers/custom.py`, which is added when it's built. The `Dockerfile`
+starts from any image that has the libraries, and runs `custom.py`. `models/ace-step-1.5` is an example. It's
+rented, saved and deleted like any other.
+
 Then start it once for real: `ai ec2 up <model>`, then `ai drill --model <model> --on ec2`, or
-`ai image`, `ai speech` or `ai video` if it makes those. The tests here can't tell whether a model starts.
+`ai image`, `ai speech`, `ai music` or `ai video` if it makes those. The tests here can't tell whether a model starts.
 
 If you change the machine itself (`infra/terragrunt/modules/gpu-machine`), also ask AWS whether it
 would accept it, which is free: `aws ec2 run-instances --dry-run` with the launch template and a
@@ -446,9 +461,9 @@ models/        a folder for each model: everything about it, and the server that
 config.toml    the backends
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
-servers/       what starts a model's server: vllm.sh, on a rented machine or this one, and
+servers/       what starts a model's server: gpu.sh, on a rented machine or this one, and
                ollama.sh and container.sh, on this one without a GPU. storage.sh finds saved copies, and
-               save.py makes them
+               save.py makes them. custom.py is the shared half of the servers that we write ourselves
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/ec2: what a rented GPU
                machine starts from (its settings and roles; the machine itself is `ai ec2`'s).
@@ -463,7 +478,7 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this computer and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
    per run.
-3. **A rented GPU.** Done: `ai ec2`, for text, pictures, speech and video. `ai` offers to rent one when it's
+3. **A rented GPU.** Done: `ai ec2`, for text, pictures, speech, music and video. `ai` offers to rent one when it's
    needed. Still to come: one command that tests a new model, and bigger models on bigger
    machines.
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on

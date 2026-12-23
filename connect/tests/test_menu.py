@@ -130,3 +130,15 @@ def test_whats_running_is_offered_first():
     chosen, shown = press(UP, UP, *VIDEO[1:], ENTER, ENTER, "x\r", active=[("sketcher", "home")])
     assert "home, running  rough" in shown
     assert chosen == str(["session", "image", "x", "--model", "sketcher", *HOME])
+
+
+def test_a_song_asks_for_the_file_with_the_words(tmp_path):
+    (tmp_path / "words.txt").write_text("[verse]")
+    tune = {"makes": "music", "ids": {"home": "t"}, "does": ["new", "song"]}
+    chosen, shown = press(
+        *(ENTER, DOWN, ENTER, f"{tmp_path}/words.txt\r", "folk\r"),
+        catalog=CATALOG | {"models": {"tune": tune}},
+    )
+    given = ["--lyrics", f"{tmp_path}/words.txt", "--how", "song", "--model", "tune", *HOME]
+    assert chosen == str(["session", "music", "folk", *given])
+    assert "Which text file are they in?" in shown

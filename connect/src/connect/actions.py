@@ -15,7 +15,12 @@ class Action:
     kind: str  # what it makes
     label: str  # in the menu
     question: str  # what to ask for
-    needs: str = ""  # what to begin with: a picture or a recording
+    needs: str = ""  # what to begin with: a picture, a recording or lyrics
+
+    @property
+    def flag(self) -> str:
+        """The option that says which one."""
+        return {"picture": "--from", "recording": "--like", "lyrics": "--lyrics"}[self.needs]
 
 
 ACTIONS = [  # the first that a model can do is its usual one
@@ -24,6 +29,8 @@ ACTIONS = [  # the first that a model can do is its usual one
     Action("redraw", "images", "Redraw one in another style", "What should it look like?", "picture"),
     Action("new", "speech", "Read something aloud", "What should it say?"),
     Action("copy-voice", "speech", "Copy the voice in a recording", "What should it say?", "recording"),
+    Action("new", "music", "Without words", "What should it sound like?"),
+    Action("song", "music", "Sing lyrics that you have", "What should it sound like?", "lyrics"),
     Action("new", "video", "Make a new one", "What should happen in it?"),
     Action("animate", "video", "Bring a picture to life", "What should happen in it?", "picture"),
     Action("new", "transcripts", "Write down what's said", "", "recording"),
@@ -49,7 +56,8 @@ def choose(
 ) -> tuple[str, str | None, Action]:
     """The model asked for, or else one that's running, or else the default, that can do this: `how`, or
     the usual thing to do with a `start` if there is one. Complains before anything is rented for it."""
-    thing = next(a.needs for a in ACTIONS if a.kind == kind and a.needs)
+    beginning = next(a for a in ACTIONS if a.kind == kind and a.needs)
+    thing = beginning.needs
     if start and not start.is_file():
         raise ValueError(f"there's no {thing} at {start}")
     fit = [a for a in ACTIONS if a.kind == kind and bool(a.needs) == bool(start) and how in (None, a.name)]
@@ -63,9 +71,8 @@ def choose(
     if model:
         if model in catalog["models"] and makes(catalog, model) == kind and model not in dict(able):
             if not start and not how:
-                flag = "--like" if thing == "recording" else "--from"
-                raise ValueError(f"{model} has to start from a {thing}: add {flag} <{thing}>")
-            what = how or f"start from a {thing}"
+                raise ValueError(f"{model} has to start from {_a(thing)}: add {beginning.flag} <{thing}>")
+            what = how or f"start from {_a(thing)}"
             raise ValueError(f"{model} can't {what} (these can: {', '.join(dict(able)) or 'none here'})")
         action = next((action for name, action in able if name == model), fit[0] if fit else ACTIONS[0])
         return model, backend, action
@@ -76,3 +83,7 @@ def choose(
             if name == found and action == able[0][1]:  # not a redraw when only a change was asked for
                 return name, place, action
     return able[0][0], backend, able[0][1]
+
+
+def _a(thing: str) -> str:
+    return thing if thing == "lyrics" else f"a {thing}"

@@ -22,5 +22,5 @@ systemctl enable --now amazon-ssm-agent
 # The "stage:" lines are what `ai ec2` shows while it waits.
 aws configure set default.s3.max_concurrent_requests 40
 export SERVING=/opt/serving.sh COPY_TO=/opt/model SAY="stage: "
-if bash /opt/vllm.sh up "$model"; then echo "stage: model ready"; else echo "stage: FAILED to start the model"; fi
+if bash /opt/gpu.sh up "$model"; then echo "stage: model ready"; else echo "stage: FAILED to start the model"; fi
 touch /opt/started # or failed to

@@ -11,7 +11,7 @@ from folders import write
 from connect.catalog import load_catalog
 from connect.serving import serving
 
-VLLM_SH = Path(__file__).parents[2] / "servers" / "vllm.sh"
+GPU_SH = Path(__file__).parents[2] / "servers" / "gpu.sh"
 AMAZON = {"at": "s3://ours"}
 ELSEWHERE = {"at": "https://s3.example.com/theirs", "profile": "me"}
 FAKES = {
@@ -58,7 +58,7 @@ def up(tmp_path):
             "HOME": str(tmp_path),
         }
         env |= {"COPY_TO": str(tmp_path / "copied"), "SAY": "stage: "} if rented else {}
-        done = subprocess.run([VLLM_SH, "up", "m"], env=env, capture_output=True, text=True, check=True)
+        done = subprocess.run([GPU_SH, "up", "m"], env=env, capture_output=True, text=True, check=True)
         args = (tmp_path / "run").read_text().splitlines()
         [mounted] = [arg.removesuffix(":/model:ro") for arg in args if arg.endswith(":/model:ro")] or [None]
         assert ("/model" in args) == bool(mounted)
@@ -92,7 +92,7 @@ def test_a_rented_machine_uses_both_copies(up, tmp_path):
     assert up({"s3": AMAZON}, rented=True) == (
         str(tmp_path / "copied"),
         "stage: copying the model from s3\nstage: loading the server from s3\nstage: loading the model\n"
-        "vLLM is up: m\n",
+        "It's up: m\n",
     )
     assert "built" not in (tmp_path / "log").read_text()
 
