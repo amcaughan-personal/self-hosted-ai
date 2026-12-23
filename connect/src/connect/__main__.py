@@ -13,7 +13,7 @@ from typing import Any, NoReturn
 
 import yaml
 
-from connect import ec2, image, local, menu, speech, video
+from connect import ec2, image, local, menu, speech, video, writer
 from connect.agents import launch
 from connect.catalog import Connection, load_catalog, makes, places, resolve, served
 from connect.drill import connections, drill, find_tasks
@@ -76,6 +76,7 @@ Video:
     --from <picture>       begin with a picture, such as one from `ai image`
     --size <w>x<h>        default: the picture's shape, or the model's own size in models.yaml
     --seconds <n>         default: the model's own
+    --plan <prompt>       for a model with a `writer` in models.yaml: use this, not one it writes
     --out, --set, --count, --seed    as for images
 
 The drill:
@@ -237,11 +238,17 @@ def _video(
     parser.add_argument("--from", type=Path, dest="start")
     parser.add_argument("--size")
     parser.add_argument("--seconds", type=int)
+    parser.add_argument("--plan")
     args = parser.parse_args(arguments)
-    model = _able(catalog, "video", model, args.start)
+    model = _able(catalog, "video", model, args.start) or _first(catalog, "video")
+    if not args.plan and "writer" in catalog["models"].get(model, {}):  # before renting a machine for it
+        args.plan = _plan(catalog, model, args.prompt, args.seconds, args.start)
+        arguments = [*arguments, "--plan", args.plan]
     connection = _maker(catalog, "video", model, backend, ["video", *arguments], args.set)
     asked = {"size": args.size, "seconds": args.seconds}
     settings = connection.settings | {name: value for name, value in asked.items() if value}
+    if args.seconds and "num_frames" in settings:  # for a model that has to be told both
+        settings["num_frames"] = args.seconds * settings["fps"] + 1
     if args.start and not args.size and "size" in settings:
         settings["size"] = video.size_like(args.start, settings["size"])
     connection = replace(connection, settings=settings)
@@ -250,8 +257,17 @@ def _video(
     how = ", ".join(f"{settings[n]}{unit}" for n, unit in (("seconds", " s"), ("size", "")) if n in settings)
     print(f"Making {what} with {connection.model} on {connection.backend}, {how}...", file=sys.stderr)
     print("  Each can take several minutes.", file=sys.stderr)
-    _show(video.make(connection, args.prompt, folder, args.start, args.count, args.seed), folder)
+    _show(video.make(connection, args.prompt, folder, args.start, args.count, args.seed, args.plan), folder)
     return 0
+
+
+def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, start: Path | None) -> str:
+    """The prompt that this video model needs, written by the text model it names."""
+    entry = catalog["models"][model]
+    connection = resolve(catalog, entry["writer"])
+    rules = entry["rules"].read_text()
+    print(f"Planning the scene with {connection.model} on {connection.backend}...", file=sys.stderr)
+    return writer.write(connection, rules, idea, seconds or entry["settings"]["seconds"], start)
 
 
 def _able(catalog: dict[str, Any], kind: str, model: str | None, start: Path | None) -> str | None:
@@ -292,13 +308,17 @@ def _maker(
     changes: list[str],
 ) -> Connection:
     """A model that makes this kind of thing (default: the first in models.yaml), running."""
-    model = model or next(name for name in catalog["models"] if makes(catalog, name) == kind)
+    model = model or _first(catalog, kind)
     if makes(catalog, model) != kind:
         raise ValueError(f"{model} doesn't make {kind}")
     connection = resolve(catalog, model, backend)
     connection = replace(connection, settings=connection.settings | _settings(changes))
     _start_if_needed(catalog, connection, command)
     return connection
+
+
+def _first(catalog: dict[str, Any], kind: str) -> str:
+    return next(name for name in catalog["models"] if makes(catalog, name) == kind)
 
 
 def _show(made: Iterator[Path], folder: Path, about: Callable[[Path], str] = lambda _: "") -> None:
