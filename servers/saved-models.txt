@@ -4,11 +4,13 @@
 #   storage  ready   normal S3 storage
 #            frozen  S3 Glacier Deep Archive: far cheaper, but takes 12 to 48 hours to read, and is
 #                    billed for at least 180 days
+#            -       not copied: downloaded from its publisher each time
 #
 # name                    storage  source: a Hugging Face model@commit, or docker:image:tag@digest
 gpt-oss-20b               ready    openai/gpt-oss-20b@6cee5e81ee83917806bbde320786a8fb61efebee
 qwen3.8-27b               ready    Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81
 qwen4-35b                 ready    Qwen/Qwen4-35B-A3B-FP8@96ea0a8503cae69ab63ba4710bce595e50d2998e
+z-image-turbo             -        Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6
 deepseek-v4.1-flash       frozen   deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaad349c28fa53ee02584ff0b48c1728522
 kimi-k3.1-pro             frozen   moonshotai/Kimi-K3.1-Pro@c51ef0766d2cef8b78c972f97710245f9866c939
 # The server that runs all of these except qwen4-35b, which needs a newer one.
