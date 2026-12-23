@@ -43,27 +43,35 @@ This also needs AWS's
 once. Then, from your project's folder:
 
 ```bash
-~/repos/self-hosted-ai/servers/gpu.sh up qwen3.8-27b -- opencode
+ai gpu up qwen3.8-27b -- opencode
 ```
 
 Wait about 10 minutes and OpenCode opens. **It costs money until the machine is deleted**, so when
 you're done:
 
 ```bash
-~/repos/self-hosted-ai/servers/gpu.sh down
+ai gpu down
 ```
 
 If you forget, it deletes itself after 30 minutes without use, or 4 hours at most.
 
-### Make a picture
+### Make pictures
+
+Start the machine once, and leave this open:
 
 ```bash
-~/repos/self-hosted-ai/servers/gpu.sh up z-image-turbo -- image "a red fox in snow"
+ai gpu up z-image-turbo
 ```
 
-The picture is saved in the folder you're in. The machine keeps running, so to make more, run
-`~/repos/self-hosted-ai/servers/gpu.sh connect -- image "something else"`. Then `gpu.sh down`, as
-above.
+When it says it's ready, open another terminal and ask for as many as you like. Each takes a few
+seconds, and is saved in the folder you're in:
+
+```bash
+ai image "a red fox in snow"
+ai image "a red fox asleep in snow" --count 4
+```
+
+When you're finished, `ai gpu down`, as above.
 
 ### If something goes wrong
 
@@ -71,8 +79,8 @@ above.
 |---|---|
 | `Unable to locate credentials`, or an expired token | Sign in to AWS again: `aws sso login` |
 | `command not found: ai` | Open a new terminal. If it still happens, repeat the setup |
-| `nothing answers at http://localhost:8000` | The GPU machine isn't running or isn't ready: `servers/gpu.sh status` |
-| You're not sure whether you're paying for a machine | `servers/gpu.sh status` |
+| `nothing answers at http://localhost:8000` | The GPU machine isn't running or isn't ready: `ai gpu status` |
+| You're not sure whether you're paying for a machine | `ai gpu status` |
 | `AWS has no free ... right now` | Try again later, or another model |
 
 `ai help` lists everything else. The rest of this page explains how it works.
@@ -95,8 +103,8 @@ Each part knows only the contract with the next, so any of them can be replaced:
   calls it and, for one we can run ourselves, the container that serves it. Agents and tasks never
   name a backend.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
-  offers: Bedrock, most companies' APIs, Ollama, vLLM. There is no gateway in between to run or
-  secure.
+  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, it's OpenAI's image API.)
+  There is no gateway in between to run or secure.
 - **What builds up over time is plain files in git:** tasks here; skills in
   [dev-environment](https://github.com/amcaughan-personal/dev-environment), which OpenCode and
   other agents read as they are.
@@ -111,7 +119,7 @@ What this gives up: features only one vendor's own API has, such as some kinds o
 - **This laptop:** `servers/ollama.sh up` runs [Ollama](https://ollama.com) in Docker. On a CPU,
   a small task takes seconds, but a coding agent takes minutes per change: it sends about 10,000
   tokens of instructions before your question.
-- **A rented GPU:** `servers/gpu.sh up <model>`; see below.
+- **A rented GPU:** `ai gpu up <model>`; see below.
 
 ## The rented GPU
 
@@ -119,7 +127,7 @@ One command rents an AWS machine with a GPU, loads a model on it, and opens Open
 folder you're in, using that model:
 
 ```bash
-servers/gpu.sh up qwen3.8-27b -- opencode
+ai gpu up qwen3.8-27b -- opencode
 ```
 
 | Model | Machine | About |
@@ -127,13 +135,14 @@ servers/gpu.sh up qwen3.8-27b -- opencode
 | `gpt-oss-20b` | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
 | `qwen3.8-27b` | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 | `qwen4-35b` | `g6e.2xlarge`, 48 GB GPU | $2.24 an hour |
+| `z-image-turbo` (pictures) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 
 It takes about 10 minutes to be ready. Closing OpenCode leaves the machine running:
 
 ```bash
-servers/gpu.sh connect -- opencode     # carry on
-servers/gpu.sh extend 3                # 3 more hours, up to 12 from now
-servers/gpu.sh down                    # delete it now
+ai gpu connect -- opencode     # carry on
+ai gpu extend 3                # 3 more hours, up to 12 from now
+ai gpu down                    # delete it now
 ```
 
 Without `-- opencode` it only connects, and any agent can use it from another terminal
@@ -147,10 +156,14 @@ It can't be forgotten about. Whichever comes first deletes it:
 
 It has no open ports. The connection is an AWS Session Manager tunnel, which needs an AWS session
 and [its plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
-Nothing on the machine is kept: each one loads the model from its saved copy (below).
+
+Nothing on the machine is kept, so each one starts by fetching the model. It uses our saved copy
+(below) if the bucket has a complete one, and otherwise downloads the exact version in `models.yaml`
+from Hugging Face.
 
 `servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
-its own NVIDIA GPU, run it directly: it's the same `gpu` backend.
+its own NVIDIA GPU, run it directly: it's the same `gpu` backend. It downloads the model, or uses a
+folder that already holds it: `MODEL_DIR=<folder> servers/vllm.sh up <model>`.
 
 ## Saved models
 
@@ -158,11 +171,11 @@ Open models can be withdrawn, so the ones worth keeping are copied to a private 
 They're the ones marked `saved` in `models.yaml`, each at an exact version.
 
 ```bash
-servers/models.sh save kimi-k3.1-pro     # copy one in, with a small rented machine
-servers/models.sh list                   # what's saved
+servers/models.sh save qwen4-35b     # copy one in, with a small rented machine
+servers/models.sh list               # what's saved
 ```
 
-Each file is kept only if it matches its publisher's checksum. Models too big to run here are
+Each file is kept only if it matches its publisher's checksum. Models too big to run here can be
 `frozen` (S3 Glacier Deep Archive): about $1 a month per 1,000 GB, but reading one takes 12 to 48
 hours and costs extra, and it's billed for at least 180 days even if deleted sooner.
 
@@ -188,13 +201,12 @@ it on Bedrock yet.
 **A model for the rented GPU** also needs, in the same entry:
 
 1. Its `source`, at an exact version.
-2. Under `serve`, the GPU memory it needs. `gpu.sh` picks the cheapest machine that has it.
+2. Under `serve`, the GPU memory it needs. `ai gpu` picks the cheapest machine that has it.
 3. Also under `serve`, the options its makers give for vLLM. Read their page rather than copying
    another model's options. If it needs another server image, check what command that image starts.
 
-Then start it once for real: `servers/gpu.sh up <model>`, then
-`ai drill --model <model> --on gpu`, or `ai image` if it makes pictures. The tests here can't tell
-whether a model starts.
+Then start it once for real: `ai gpu up <model>`, then `ai drill --model <model> --on gpu`, or
+`ai image` if it makes pictures. The tests here can't tell whether a model starts.
 
 If you change the machine itself (`infra/terragrunt/modules/gpu-machine`), also ask AWS whether it
 would accept it, which is free: `aws ec2 run-instances --dry-run` with the launch template and a
@@ -282,11 +294,11 @@ permission to invoke the models.
 models.yaml    the backends, and everything about each model
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
-servers/       model servers to run yourself: ollama.sh (the `laptop` backend), vllm.sh (`gpu`), and
-               gpu.sh, which rents a machine to run vllm.sh on. models.sh keeps copies of models
+servers/       model servers to run yourself: ollama.sh (the `laptop` backend), vllm.sh (`gpu`), which
+               `ai gpu` runs on a rented machine. models.sh keeps copies of models
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/gpu: what a rented GPU
-               machine starts from (its settings and roles; the machine itself is gpu.sh's).
+               machine starts from (its settings and roles; the machine itself is `ai gpu`'s).
                live/models: the bucket of saved models
 ```
 
@@ -298,8 +310,9 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this laptop and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
    per run.
-3. **A rented GPU.** Built: `servers/gpu.sh`. Still to come: bigger
-   models on bigger machines.
+3. **A rented GPU.** Done: `ai gpu`, for text and pictures. Still to come: offering to rent one when
+   `ai` needs it, one command that tests a new model, sound and video, and bigger models on bigger
+   machines.
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on
    Bedrock, then with a model server beside the task in the same pod, on a GPU node that exists
    only while it runs.

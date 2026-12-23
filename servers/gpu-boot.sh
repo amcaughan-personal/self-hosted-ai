@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154
-# What a rented GPU machine runs when it first starts, as root. gpu.sh sends it, after setting
+# What a rented GPU machine runs when it first starts, as root. `ai gpu` sends it, after setting
 # $model and $bucket and saving vllm.sh and serving.sh (what `ai serving` said) in /opt. Its output is in
 # /var/log/cloud-init-output.log.
 
@@ -28,7 +28,7 @@ systemctl mask --now ecs
 dnf install -y amazon-ssm-agent awscli-2
 systemctl enable --now amazon-ssm-agent
 
-# The "stage:" lines are what gpu.sh shows while it waits.
+# The "stage:" lines are what `ai gpu` shows while it waits.
 # Our saved copy of the model, if there is one; otherwise vllm.sh downloads the original.
 if aws s3 ls "s3://$bucket/$model/SAVED.json"; then
   echo "stage: copying the model from our bucket"

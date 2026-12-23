@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Serve one model from this machine's NVIDIA GPU: vLLM in Docker, reachable from this machine only.
-# Needs the NVIDIA Container Toolkit. gpu.sh runs this on a rented machine; on a machine of your
+# Needs the NVIDIA Container Toolkit. `ai gpu` runs this on a rented machine; on a machine of your
 # own, run it yourself.
 #
 #   servers/vllm.sh up <model>    start it. The first time, it downloads the model
@@ -19,7 +19,7 @@ usage() {
 
 up() { # <model>
   local model=$1 serving image="" source="" command=() options=() place=() at
-  # What to run comes from models.yaml. A rented machine doesn't have that, so gpu.sh sends the answer.
+  # What to run comes from models.yaml. A rented machine doesn't have that, so `ai gpu` sends the answer.
   if [ -n "${SERVING:-}" ]; then serving=$(cat "$SERVING"); else serving=$(ai serving "$model"); fi
   eval "$serving"
   if [ -n "${MODEL_DIR:-}" ]; then

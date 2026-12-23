@@ -1,17 +1,23 @@
-"""servers/gpu.sh and models.sh against a fake `aws`: no rented machine may be left without a deadline."""
+"""`ai gpu` and servers/models.sh against a fake `aws`: no rented machine may be left without a deadline."""
 
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
+import threading
 import time
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+import yaml
 
-SCRIPT = Path(__file__).parents[2] / "servers" / "gpu.sh"
+REPO = Path(__file__).parents[2]
+MODELS_SH = REPO / "servers" / "models.sh"
+AI = shutil.which("ai")
 
 # Keeps the machine and its timer as files, and logs each call. FAIL names an action that fails.
 FAKE_AWS = """#!/usr/bin/env bash
@@ -45,23 +51,38 @@ def gpu(tmp_path):
     for name, content in {
         "aws": FAKE_AWS,
         "session-manager-plugin": "#!/bin/sh\n",
-        "sleep": "#!/bin/sh\nexec /bin/sleep 0.05\n",
-        "curl": "#!/bin/sh\nexit 1\n",
+        "opencode": '#!/bin/sh\necho "opencode $* on $OPENAI_MODEL"\n',
     }.items():
         (tmp_path / name).write_text(content)
         (tmp_path / name).chmod(0o755)
 
-    def run(*args, script=SCRIPT, **env):
-        path = f"{tmp_path}:{os.environ['PATH']}"
+    # Python reads this file when it starts: waiting takes no time in these tests.
+    (tmp_path / "sitecustomize.py").write_text(
+        "import time\nreal = time.sleep\ntime.sleep = lambda seconds: real(min(seconds, 0.05))\n"
+    )
+    catalog = yaml.safe_load((REPO / "models.yaml").read_text())
+    catalog["backends"]["gpu"]["base_url"] = "http://localhost:1/v1"  # nothing answers there
+    (tmp_path / "models.yaml").write_text(yaml.safe_dump(catalog))
+
+    def run(*args, script=(AI, "gpu"), **env):
         return subprocess.run(
-            [script, *args],
-            env=os.environ | {"PATH": path, "STATE": str(tmp_path)} | env,
+            [*script, *args],
+            env=environment(tmp_path) | env,
             capture_output=True,
             text=True,
             timeout=20,
         )
 
     return run
+
+
+def environment(tmp_path):
+    return os.environ | {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "PYTHONPATH": str(tmp_path),
+        "MODELS_FILE": str(tmp_path / "models.yaml"),
+        "STATE": str(tmp_path),
+    }
 
 
 def running(tmp_path):
@@ -87,7 +108,7 @@ def test_up_sets_a_deadline_for_that_machine(gpu, tmp_path):
     assert target["RoleArn"] == "arn:aws:iam::123456789012:role/self-hosted-ai-gpu-stop"
 
 
-@pytest.mark.parametrize("action", ["create-schedule", "list-schedules", "get-caller-identity"])
+@pytest.mark.parametrize("action", ["create-schedule", "list-schedules"])
 def test_a_machine_whose_deadline_cant_be_set_is_deleted(gpu, tmp_path, action):
     assert gpu("up", "qwen3.8-27b", FAIL=action).returncode != 0
     assert "ec2 terminate-instances" in calls(tmp_path)
@@ -134,19 +155,82 @@ def test_an_earlier_machines_timer_doesnt_count(gpu, tmp_path):
     assert "is running gpt-oss-20b until" in gpu("status").stdout
 
 
-def test_up_can_start_an_agent_on_the_model(gpu, tmp_path):
-    (tmp_path / "curl").write_text('#!/bin/sh\necho \'{"id":"qwen3.8-27b"}\'\n')
-    (tmp_path / "ai").write_text(
-        f'#!/bin/sh\n[ "$1" = serving ] && exec {shutil.which("ai")} "$@"\necho "ai $*"\n'
-    )
-    (tmp_path / "ai").chmod(0o755)
-    result = gpu("up", "qwen3.8-27b", "--hours", "1", "--", "opencode", "run", "hi")
-    assert "ai opencode run hi --model qwen3.8-27b --on gpu" in result.stdout
+@pytest.fixture
+def server(gpu, tmp_path):
+    """A model server at the gpu backend's address."""
+
+    class Models(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"data": [{"id":"qwen3.8-27b"}]}')
+
+        def log_message(self, *_):
+            pass
+
+    server = HTTPServer(("localhost", 0), Models)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    catalog = yaml.safe_load((tmp_path / "models.yaml").read_text())
+    catalog["backends"]["gpu"]["base_url"] = f"http://localhost:{server.server_port}/v1"
+    (tmp_path / "models.yaml").write_text(yaml.safe_dump(catalog))
+    yield
+    server.shutdown()
+
+
+def test_up_can_start_an_agent_on_the_model(gpu, server, tmp_path):
+    (tmp_path / "console").write_text("stage: loading\n")
+    result = gpu("up", "qwen3.8-27b", "--hours", "1", "--", "opencode", "run", "hi", "--hours")
+    assert "run hi --hours on qwen3.8-27b" in result.stdout
     assert (tmp_path / "type").read_text() == "g6e.xlarge\n"
     boot = (tmp_path / "user-data").read_text()
     assert "model=qwen3.8-27b bucket=self-hosted-ai-models-123456789012" in boot
     assert "--tool-call-parser qwen3_coder" in boot
     assert len(boot) < 16_000  # AWS's limit
+    assert subprocess.run(["bash", "-n", tmp_path / "user-data"], check=False).returncode == 0
+    assert (tmp_path / "machine").exists()  # closing the agent leaves it running
+
+
+@pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_stopping_it_closes_the_tunnel_but_leaves_the_machine(gpu, server, tmp_path, stop):
+    (tmp_path / "machine").write_text("i-0abc g6e.xlarge qwen3.8-27b\n")
+    (tmp_path / "console").write_text("stage: model ready\n")
+    process = subprocess.Popen(
+        [AI, "gpu", "connect"], env=environment(tmp_path), stdout=subprocess.PIPE, text=True
+    )
+    for line in process.stdout:
+        if "Ctrl-C disconnects" in line:
+            break
+    while not (sessions := tunnels(tmp_path)):
+        time.sleep(0.05)
+    process.send_signal(stop)
+    assert "still running" in process.communicate(timeout=10)[0]
+    assert sessions and not tunnels(tmp_path)
+    assert (tmp_path / "machine").exists()
+
+
+def tunnels(tmp_path):
+    """Running tunnels of this test: processes with its STATE that are its fake session."""
+    found = []
+    for folder in Path("/proc").glob("[0-9]*"):
+        try:
+            session = (folder / "cmdline").read_bytes() == b"/bin/sleep\x0060\x00"
+            if session and f"STATE={tmp_path}\0".encode() in (folder / "environ").read_bytes():
+                found.append(folder.name)
+        except OSError:
+            pass
+    return found
+
+
+@pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_stopping_it_before_the_deadline_is_set_deletes_the_machine(gpu, tmp_path, stop):
+    aws = (tmp_path / "aws").read_text()
+    (tmp_path / "aws").write_text(aws.replace("  list-schedules)", "  list-schedules) /bin/sleep 2;"))
+    process = subprocess.Popen([AI, "gpu", "up", "qwen3.8-27b"], env=environment(tmp_path))
+    while not (tmp_path / "machine").exists() or "list-schedules" not in calls(tmp_path):
+        time.sleep(0.05)
+    process.send_signal(stop)
+    assert process.wait(timeout=10) != 0
+    assert not (tmp_path / "machine").exists()
 
 
 @pytest.mark.parametrize(
@@ -158,10 +242,10 @@ def test_up_picks_the_cheapest_machine_that_can_run_the_model(gpu, tmp_path, mod
 
 
 def test_a_model_that_no_machine_can_run_is_refused(gpu, tmp_path):
-    (tmp_path / "models.yaml").write_text(
-        "{server_image: vllm, models: {huge: {source: a/b@c, serve: {gpu_memory: 999}}}}"
-    )
-    assert "needs a bigger machine" in gpu("up", "huge", MODELS_FILE=str(tmp_path / "models.yaml")).stderr
+    catalog = yaml.safe_load((tmp_path / "models.yaml").read_text())
+    catalog["models"]["huge"] = {"source": "a/b@c", "serve": {"gpu_memory": 999}}
+    (tmp_path / "models.yaml").write_text(yaml.safe_dump(catalog))
+    assert "needs a bigger machine" in gpu("up", "huge").stderr
     assert "doesn't say how to serve 'gpt-9'" in gpu("up", "gpt-9").stderr
     assert calls(tmp_path) == ""
 
@@ -192,7 +276,7 @@ def test_connect_says_whats_wrong_instead_of_waiting(gpu, tmp_path, stage, probl
 
 @pytest.mark.parametrize("arguments", [[], ["qwen3.8-27b", "opencode"]])
 def test_up_with_the_wrong_arguments_explains_itself(gpu, tmp_path, arguments):
-    assert "servers/gpu.sh up <model>" in gpu("up", *arguments).stdout
+    assert "usage: ai gpu" in gpu("up", *arguments).stderr
     assert calls(tmp_path) == ""
 
 
@@ -211,7 +295,7 @@ def test_hours_are_checked_before_anything_starts(gpu, tmp_path, hours):
 
 
 def test_a_model_is_saved_by_a_machine_with_a_deadline(gpu, tmp_path):
-    script = SCRIPT.with_name("models.sh")
+    script = [MODELS_SH]
     assert "isn't marked as saved" in gpu("save", "gpt-9", script=script).stderr
     assert "run-instances" not in calls(tmp_path)
 
@@ -226,6 +310,6 @@ def test_a_model_is_saved_by_a_machine_with_a_deadline(gpu, tmp_path):
 
 
 def test_a_saving_machine_whose_deadline_cant_be_set_is_deleted(gpu, tmp_path):
-    result = gpu("save", "gpt-oss-20b", script=SCRIPT.with_name("models.sh"), FAIL="create-schedule")
+    result = gpu("save", "gpt-oss-20b", script=[MODELS_SH], FAIL="create-schedule")
     assert result.returncode != 0
     assert not (tmp_path / "machine").exists()
