@@ -427,7 +427,7 @@ runner/        the `run-task` agent, and the image. Knows nothing about where mo
 servers/       what starts a model's server: vllm.sh, on a rented machine or this one, and
                ollama.sh and container.sh, on this one without a GPU. models.sh keeps copies of models
 tasks/         tasks, with what they should produce, for the runner and the drill
-infra/         Terragrunt. live/registry/runner: the image's registry. live/gpu: what a rented GPU
+infra/         Terragrunt. live/registry/runner: the image's registry. live/ec2: what a rented GPU
                machine starts from (its settings and roles; the machine itself is `ai ec2`'s).
                live/models: the bucket of saved models
 ```
