@@ -134,7 +134,8 @@ def test_pictures_from_two_models_then_delete_the_machine(ai, server, tmp_path):
     you.type("/undo")
     you.see("Back to a-red-fox")
     you.type("/model")
-    you.see("No other model can do this")
+    you.see("sketcher does something else: make a new one")
+    you.type("")  # never mind
     you.type("/new a blue fox")
     you.see("took")
     you.type("/model")  # the only other one that can

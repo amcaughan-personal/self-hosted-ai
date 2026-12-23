@@ -36,10 +36,8 @@ class Session:
     def __post_init__(self) -> None:
         models = [name for name in self.catalog["models"] if makes(self.catalog, name) == self.kind]
         self.able = {name: can(self.catalog, name) for name in models}
-        actions = {action.name: action for action in ACTIONS if action.kind == self.kind}
-        self.actions = {n: action for n, action in actions.items() if n in self.able[self.model]}
-        others = {name for does in self.able.values() for name in does} - self.actions.keys()
-        self.elsewhere = {n: action for n, action in actions.items() if n in others}  # needs another model
+        able = self.able[self.model]
+        self.actions = {a.name: a for a in ACTIONS if a.kind == self.kind and a.name in able}
         self.choices = self.catalog["models"][self.model].get("choices", {})
 
     def run(self) -> None:
@@ -80,10 +78,8 @@ class Session:
             if self._begin(name) and rest:
                 self.prompt = rest
                 self._make()
-        elif name in self.elsewhere:
-            self._switch(self.elsewhere[name], rest)
         elif name == "model":
-            self._switch(self.actions[self.how])
+            self._switch()
         elif name in self.choices:
             options = [str(option) for option in self.choices[name]]
             row = None if rest else pick(f"{name}:", options)
@@ -94,17 +90,13 @@ class Session:
             self._more()
 
     def _more(self) -> None:
-        """Everything else that can be done now, as a list. Each can also be typed."""
+        """Everything else that this model can do now, as a list. Each can also be typed."""
         rows = [("/again", "Make the last one again, a little different")] if self.prompt else []
         rows += [("/undo", "Go back one")] if self.before else []
         rows += [("/from", "Start from something else")] if self.actions[self.how].needs else []
         rows += [(f"/{name}", action.label) for name, action in self.actions.items() if name != self.how]
-        rows += [
-            (f"/{name}", f"{action.label}, with another model") for name, action in self.elsewhere.items()
-        ]
         rows += [(f"/{name}", f"Choose the {name}{self._now(name)}") for name in self.choices]
-        others = [name for name, does in self.able.items() if self.how in does and name != self.model]
-        rows += [("/model", "The last request again, with another model")] if others else []
+        rows += [("/model", "Change to another model")] if len(self.able) > 1 else []
         rows += [("/quit", "Leave")]
         row = pick("What would you like to do?", rows)
         if row is not None:
@@ -149,26 +141,25 @@ class Session:
                 self.before.append(self.start)
                 self.start = self.last
 
-    def _switch(self, action: Action, prompt: str = "") -> None:
-        """Carry on with another model, to do this with it. This becomes that session."""
-        models = {n: does[action.name] for n, does in self.able.items() if action.name in does}
-        models.pop(self.model, None)
+    def _switch(self) -> None:
+        """Carry on with another model. If it can do the same, that begins with the last request. This
+        becomes that session."""
+        models = {n: self.catalog["models"][n].get("about", "") for n in self.able if n != self.model}
         if not models:
-            print("No other model can do this.", file=sys.stderr)
+            print(f"There's no other model for {self.kind}.", file=sys.stderr)
             return
-        if action.name == self.how:  # the last request again, from what that began with
-            prompt, start = self.prompt, self.before[-1] if self.before else self.start
-        else:
-            start = self._start_for(action) if action.needs else None
-            if action.needs and not start:
-                return
         if not (found := which_model(self.catalog, models)):
             return
-        if not (prompt := prompt or typed(action.question)):
-            return
         model, place = found
+        how, prompt, start = self.how, self.prompt, self.before[-1] if self.before else self.start
+        if how not in self.able[model]:
+            action = next(a for a in ACTIONS if a.kind == self.kind and a.name in self.able[model])
+            print(f"{model} does something else: {action.label.lower()}", file=sys.stderr)
+            how, start = action.name, self._start_for(action) if action.needs else None
+            if (action.needs and not start) or not (prompt := typed(action.question)):
+                return
         command = ["session", next(k[2] for k in KINDS if k[0] == self.kind), prompt]
-        command += ["--from", str(start), "--how", action.name] if start else []
+        command += ["--from", str(start), "--how", how] if start else []
         cost = price(self.catalog, model, place)
         if self.place == place and cost:  # a rented place runs one model at a time
             title = f"{model} needs its own machine ({cost}), ready in 5 to 20 minutes"

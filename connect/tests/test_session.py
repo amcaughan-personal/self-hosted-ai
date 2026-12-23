@@ -110,18 +110,21 @@ def test_a_slash_lists_what_else_can_be_done(talk, lists):
     assert "/undo" in dict(shown[1]) and "/new" in dict(shown[1])
 
 
-def test_something_that_needs_another_model_offers_one(talk, lists, monkeypatch):
-    became, offered = [], []
-    monkeypatch.setattr(
-        session, "which_model", lambda _, models: offered.append(models) or ("painter", "cloud")
-    )
+def test_only_what_this_model_can_do_is_listed(talk, lists):
+    talk("/", model="plain")
+    assert [name for name, _ in lists[0][0]] == ["/again", "/model", "/quit"]
+
+
+def test_a_model_that_does_something_else_asks_for_that(talk, monkeypatch):
+    became = []
+    changer = {"makes": "images", "does": ["change"]}
+    monkeypatch.setitem(CATALOG["models"], "changer", changer)
+    monkeypatch.setattr(session, "which_model", lambda *_: ("changer", "cloud"))
     monkeypatch.setattr(session, "_become", became.append)
-    lists[1].append("/change")
-    made, _ = talk("/", "make it blue", model="plain")
-    assert ("/change", "Change only what I ask, with another model") in lists[0][0]
-    assert made == [["a fox"]] and list(offered[0]) == ["painter"]
+    _, shown = talk("/model", "make it blue", model="plain")
+    assert "changer does something else: change only what i ask" in shown
     command = ["session", "image", *changed("make it blue", "1.png")]
-    assert became == [[*command, "--model", "painter", "--on", "cloud"]]
+    assert became == [[*command, "--model", "changer", "--on", "cloud"]]
 
 
 def test_each_one_says_what_the_machine_has_cost(talk, monkeypatch):
@@ -160,12 +163,13 @@ def test_switching_replaces_the_rented_machine_once_the_user_agrees(talk, monkey
 def test_switching_keeps_the_picture_that_the_last_request_began_with(talk, monkeypatch):
     became = []
     monkeypatch.setitem(CATALOG["models"], "other", CATALOG["models"]["painter"])
-    monkeypatch.setattr(session, "which_model", lambda _, models: (*models, "home"))
+    monkeypatch.setattr(session, "which_model", lambda *_: ("other", "home"))
     monkeypatch.setattr(session, "_become", became.append)
     talk("add a dog", "/model", how="change", start=Path("mine.png"))
     expected = ["session", "image", "add a dog", "--from", "1.png", "--how", "change"]
     assert became == [[*expected, "--model", "other", "--on", "home"]]
 
 
-def test_switching_needs_another_model(talk):
-    assert "No other model can do this" in talk("/model", how="change", start=Path("mine.png"))[1]
+def test_switching_needs_another_model(talk, monkeypatch):
+    monkeypatch.delitem(CATALOG["models"], "plain")
+    assert "There's no other model for images" in talk("/model")[1]

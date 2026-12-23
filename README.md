@@ -111,20 +111,21 @@ The same without the menu:
 ```
 
 It saves the picture in `~/ai-output`, says where, how long it took and what the rented machine has cost so far.
-Then it asks for the next one. Type what it should show, or `/` for a list of everything else:
+Then it asks for the next one. Type what it should show, or `/` for what else this model can do:
 
 ```
   /again    Make the last one again, a little different
   /redraw   Redraw one in another style
-  /change   Change only what I ask, with another model
   /size     Choose the size
-  /model    The last request again, with another model
+  /model    Change to another model
   /quit     Leave
 ```
 
 You can also type those, with what you want: `/redraw an oil painting`. From there, each request starts from the
-last result, `/undo` goes back one, and `/new a blue fox` starts afresh. If another model has to do it, that needs
-its own machine, so it asks before replacing the one you have. Leaving asks whether to delete the machine.
+last result, `/undo` goes back one, and `/new a blue fox` starts afresh.
+
+`/model` begins with your last request, if the other model can do it too. Another model needs its own machine, so
+it asks before replacing the one you have. Leaving asks whether to delete the machine.
 
 **To copy a voice, sing your lyrics, or start from a picture you have**, choose that under *What should it do?*.
 It offers the last ones you made, or you can type where a file is, such as `~/Music/me.wav`. In Windows,
