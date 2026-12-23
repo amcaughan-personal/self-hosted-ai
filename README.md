@@ -91,8 +91,9 @@ Each part knows only the contract with the next, so any of them can be replaced:
 - **Agents** get the connection as `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENAI_MODEL`. Any
   command works: `ai <command> --model <name>`. One with its own configuration format (OpenCode)
   has a small adapter in `connect/src/connect/agents.py`, the only place that knows the format.
-- **`models.yaml`** says which backends exist, which models exist, and what each backend calls
-  each model. Agents and tasks never name a backend.
+- **`models.yaml`** says which backends exist, and everything about each model: what each backend
+  calls it and, for one we can run ourselves, the container that serves it. Agents and tasks never
+  name a backend.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
   offers: Bedrock, most companies' APIs, Ollama, vLLM. There is no gateway in between to run or
   secure.
@@ -154,7 +155,7 @@ its own NVIDIA GPU, run it directly: it's the same `gpu` backend.
 ## Saved models
 
 Open models can be withdrawn, so the ones worth keeping are copied to a private S3 bucket.
-`servers/saved-models.txt` lists them, each at an exact version, with the server that runs them.
+They're the ones marked `saved` in `models.yaml`, each at an exact version.
 
 ```bash
 servers/models.sh save kimi-k3.1-pro     # copy one in, with a small rented machine
@@ -166,7 +167,7 @@ Each file is kept only if it matches its publisher's checksum. Models too big to
 hours and costs extra, and it's billed for at least 180 days even if deleted sooner.
 
 For a copy that doesn't depend on AWS either, on an external drive:
-`servers/save_model.py <source from the list> /mnt/drive/<name>`. It needs only Python.
+`servers/save_model.py <its source in models.yaml> /mnt/drive/<name>`. It needs only Python.
 
 ## Adding things
 
@@ -184,14 +185,16 @@ models work this way (Kimi, GLM, DeepSeek, Qwen, MiniMax, gpt-oss, Mistral). Ama
 it isn't fully compatible with the protocol. Claude isn't listed because this AWS account can't use
 it on Bedrock yet.
 
-**A model for the rented GPU** also needs:
+**A model for the rented GPU** also needs, in the same entry:
 
-1. Its source, at an exact version, in `servers/saved-models.txt`.
-2. A machine with enough GPU memory, in `servers/gpu.sh`.
-3. The options its makers give for vLLM, in `servers/vllm.sh`. Read their page rather than copying
+1. Its `source`, at an exact version.
+2. Under `serve`, the GPU memory it needs. `gpu.sh` picks the cheapest machine that has it.
+3. Also under `serve`, the options its makers give for vLLM. Read their page rather than copying
    another model's options. If it needs another server image, check what command that image starts.
-4. One real start: `servers/gpu.sh up <model>`, then `ai drill --model <model> --on gpu`, or
-   `ai image` if it makes pictures. The tests here can't tell whether a model starts.
+
+Then start it once for real: `servers/gpu.sh up <model>`, then
+`ai drill --model <model> --on gpu`, or `ai image` if it makes pictures. The tests here can't tell
+whether a model starts.
 
 If you change the machine itself (`infra/terragrunt/modules/gpu-machine`), also ask AWS whether it
 would accept it, which is free: `aws ec2 run-instances --dry-run` with the launch template and a
@@ -276,7 +279,7 @@ permission to invoke the models.
 ## Layout
 
 ```
-models.yaml    backends, models, and which has which
+models.yaml    the backends, and everything about each model
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
 servers/       model servers to run yourself: ollama.sh (the `laptop` backend), vllm.sh (`gpu`), and

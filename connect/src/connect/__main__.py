@@ -11,6 +11,7 @@ from connect.agents import launch
 from connect.catalog import load_catalog, makes_images, resolve
 from connect.drill import connections, drill, find_tasks
 from connect.image import make
+from connect.serving import saved, serving
 
 REPO = Path(__file__).parents[3]
 
@@ -86,6 +87,12 @@ def main() -> None:
         return
     if command == ["models"]:
         print(_models(catalog))
+        return
+    if command[0] in ("serving", "saved"):  # for the scripts in servers/, so not in the help
+        try:
+            print(serving(catalog, *command[1:]) if command[0] == "serving" else saved(catalog))
+        except ValueError as error:
+            sys.exit(f"ai: {error}")
         return
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))

@@ -12,10 +12,8 @@
 #   servers/gpu.sh shell               a terminal on the machine
 #   servers/gpu.sh down                delete it now
 #
-#   gpt-oss-20b    about $0.80 an hour
-#   qwen3.8-27b    about $1.86 an hour
-#   qwen4-35b      about $2.24 an hour
-#   z-image-turbo  about $1.86 an hour; makes images: ... up z-image-turbo -- image "a red fox"
+# models.yaml says what each model needs; this picks the cheapest machine that has it, and says what
+# it costs. A model that makes pictures: ... up z-image-turbo -- image "a red fox"
 #
 # It's deleted at the deadline, or after 30 minutes without use, even if this computer is off.
 set -euo pipefail
@@ -34,29 +32,34 @@ fail() {
 }
 
 usage() {
-  sed -n '2,21s/^# \{0,1\}//p' "$0"
+  sed -n '2,18s/^# \{0,1\}//p' "$0"
   exit 2
 }
 
-machine_for() { # <model>
-  case "$1" in
-    gpt-oss-20b) echo g6.xlarge ;;    # 24 GB GPU
-    qwen3.8-27b) echo g6e.xlarge ;;   # 48 GB GPU
-    z-image-turbo) echo g6e.xlarge ;; # 48 GB GPU
-    qwen4-35b) echo g6e.2xlarge ;;    # 48 GB GPU, 64 GB of memory
-    *) return 1 ;;
-  esac
+# The machines to choose from, cheapest first: type, GPU memory and memory in GB, cents an hour.
+machines="\
+g6.xlarge    24  16   80
+g6e.xlarge   48  32  186
+g6e.2xlarge  48  64  224"
+
+machine_for() { # <GPU memory> <memory>
+  awk -v gpu="$1" -v memory="$2" '$2 >= gpu && $3 >= memory { print $1; exit }' <<<"$machines"
 }
 
 dollars() { # <hours> <machine type>
   local cents
-  case "$2" in
-    g6.xlarge) cents=80 ;;
-    g6e.xlarge) cents=186 ;;
-    g6e.2xlarge) cents=224 ;;
-    *) fail "no price for $2" ;;
-  esac
+  cents=$(awk -v type="$2" '$1 == type { print $4 }' <<<"$machines")
+  [ -n "$cents" ] || fail "no price for $2"
   printf '$%d.%02d' $(($1 * cents / 100)) $(($1 * cents % 100))
+}
+
+# Sets $serving to what the machine needs to know to run a model, and $type to a machine that can.
+choose() { # <model>
+  local gpu_memory=0 memory=0
+  serving=$(ai serving "$1")
+  eval "$(grep -E '^(gpu_)?memory=' <<<"$serving")"
+  type=$(machine_for "$gpu_memory" "$memory")
+  [ -n "$type" ] || fail "$1 needs a bigger machine than any listed here"
 }
 
 check_hours() {
@@ -83,8 +86,8 @@ need_plugin() {
     fail "the tunnel needs AWS's Session Manager plugin: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
 }
 
-need_agent() { # [<agent>...]
-  [ $# -eq 0 ] || command -v ai >/dev/null || fail "starting an agent needs the ai command: see Setup in the README"
+need_ai() {
+  command -v ai >/dev/null || fail "this needs the ai command: see Start here in the README"
 }
 
 # When the timer deletes $machine, in seconds since 1970, or nothing if it has no timer.
@@ -115,7 +118,8 @@ launch() { # <model> <hours>
   local subnets subnet output tags waits=0
   find_machine
   [ -z "$machine" ] || fail "one is already running ($machine, with $model): use connect, extend or down"
-  model=$1 type=$(machine_for "$1")
+  model=$1
+  choose "$model"
   subnets=$(aws ec2 describe-subnets --filters Name=default-for-az,Values=true --query 'Subnets[].SubnetId' --output text)
   tags="Tags=[{Key=Name,Value=$name},{Key=Repo,Value=amcaughan-personal/self-hosted-ai},{Key=Model,Value=$model}]"
 
@@ -145,13 +149,11 @@ launch() { # <model> <hours>
 }
 
 boot_script() {
-  local account file
+  local account
   account=$(aws sts get-caller-identity --query Account --output text)
   echo '#!/bin/bash'
   echo "model=$model bucket=self-hosted-ai-models-$account"
-  for file in vllm.sh saved-models.txt; do
-    printf "cat >/opt/%s <<'END_OF_FILE'\n%s\nEND_OF_FILE\n" "$file" "$(cat "$here/$file")"
-  done
+  printf "cat >/opt/%s <<'END_OF_FILE'\n%s\nEND_OF_FILE\n" serving.sh "$serving" vllm.sh "$(cat "$here/vllm.sh")"
   cat "$here/gpu-boot.sh"
 }
 
@@ -226,13 +228,12 @@ connect() { # [<agent>...]
 
 command=${1:-}
 [ $# -eq 0 ] || shift
-machine="" type="" model=""
+machine="" type="" model="" serving=""
 case "$command" in
   up)
     [ $# -gt 0 ] || usage
     wanted=$1 hours=4
     shift
-    machine_for "$wanted" >/dev/null || usage
     if [ "${1:-}" = --hours ]; then
       hours=${2:-}
       shift $(($# > 1 ? 2 : 1))
@@ -240,14 +241,15 @@ case "$command" in
     check_hours "$hours"
     [ $# -eq 0 ] || { [ "$1" = -- ] && shift; } || usage
     need_plugin
-    need_agent "$@"
+    need_ai
+    choose "$wanted" # so that a mistake shows before anything starts
     launch "$wanted" "$hours"
     connect "$@"
     ;;
   connect)
     [ $# -eq 0 ] || { [ "$1" = -- ] && shift; } || usage
     need_plugin
-    need_agent "$@"
+    [ $# -eq 0 ] || need_ai
     need_machine
     connect "$@"
     ;;
