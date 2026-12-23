@@ -34,8 +34,8 @@ def _make_one(connection: Connection, prompt: str, folder: Path, size: str, seed
             png = base64.b64decode(json.load(response)["data"][0]["b64_json"])
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"{connection.backend} refused: {error.read().decode()[:500]}") from None
-    except urllib.error.URLError as error:
-        raise RuntimeError(f"nothing answers at {connection.base_url} ({error.reason})") from None
+    except OSError as error:  # including a tunnel to a machine whose model is still loading
+        raise RuntimeError(f"nothing answers at {connection.base_url} yet ({error})") from None
 
     name = "-".join(re.findall(r"[a-z0-9]+", prompt.lower()))[:50].strip("-") or "image"
     path = folder / f"{name}-{seed}.png"
