@@ -27,6 +27,7 @@ systemd-run --unit=stop-when-idle bash /opt/stop-when-idle.sh
 # GPU keeps the parts it isn't using in memory, and may not fit there either.
 drive=$(lsblk -dpno NAME,MODEL | awk '/Instance Storage/ { print $1; exit }')
 [ -z "$drive" ] || { mkswap "$drive" && swapon "$drive"; }
+sysctl -w vm.page-cluster=8 # read it back in bigger pieces, which is faster
 
 # The image is made for ECS clusters; this machine isn't in one.
 systemctl mask --now ecs

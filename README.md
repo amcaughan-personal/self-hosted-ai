@@ -115,9 +115,9 @@ ai video "the fox looks up and trots away" --from ~/ai-output/z-image-turbo/a-re
 ai video "a lighthouse in a storm" --size 704x1280 --seconds 3
 ```
 
-They're up to 5 seconds long, without sound, and each takes a few minutes. A shorter or smaller one is
-quicker, so it's a cheap way to try an idea. Say what moves, and how the camera moves, not only what's
-there.
+They're up to 5 seconds long, without sound. `wan2.2-5b` takes about 5 minutes for each. `wan2.2-14b` is
+better but takes most of an hour, and can't start from a picture. A shorter or smaller one is quicker, so
+it's a cheap way to try an idea. Say what moves, and how the camera moves, not only what's there.
 
 ### If something goes wrong
 
