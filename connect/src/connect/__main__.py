@@ -47,7 +47,7 @@ Examples:
   ai opencode --model kimi-k3.1                          open it in this folder
   ai opencode --model kimi-k3.1 --continue               carry on with the last session
   ai opencode run "explain this repo" --model glm-5      ask one thing and exit
-  ai run-task tasks/hello --model gpt-oss-20b --on laptop --workspace ./work/hello
+  ai run-task tasks/hello --model gpt-oss-20b --on local --workspace ./work/hello
 
 Images:
   ai image "a red fox in snow" [--model <name>] [--on <backend>]
@@ -74,7 +74,7 @@ Backends:
 
 If it doesn't work:
   "No AWS credentials", or an expired key    sign in to AWS again, then rerun
-  can't connect to the laptop backend        start its server: servers/ollama.sh up
+  can't connect to the local backend         start its server: servers/ollama.sh up
   can't connect to the gpu backend           rent a machine: ai gpu up <model> (from $0.80 an hour)
 
 Models and backends are defined in {path},

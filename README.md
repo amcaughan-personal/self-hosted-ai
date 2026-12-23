@@ -1,7 +1,7 @@
 # self-hosted-ai
 
-Use any AI agent with any model, wherever that model runs: Amazon Bedrock, a company's API, this
-laptop, or a GPU of your own. Switching is one flag. The point is to use whatever is best today
+Use any AI agent with any model, wherever that model runs: Amazon Bedrock, a company's API, your
+own computer, or a rented GPU. Switching is one flag. The point is to use whatever is best today
 without depending on any one AI company, model or machine.
 
 ## Start here
@@ -103,7 +103,7 @@ Each part knows only the contract with the next, so any of them can be replaced:
 ```
  AGENT                    CONNECTION                    BACKEND                  PLACE
  opencode, run-task,  ──  URL, key, model name    ──►   anything that speaks ──  AWS, a company's API,
- any command              (`ai` makes it from           the OpenAI chat API      this laptop, a GPU
+ any command              (`ai` makes it from           the OpenAI chat API      this computer, a GPU
                           models.yaml)
 ```
 
@@ -127,8 +127,8 @@ What this gives up: features only one vendor's own API has, such as some kinds o
 - **Bedrock** needs an AWS session. `ai` turns it into a key that works only for Bedrock and lasts
   up to 12 hours (or until the session ends, if that's sooner): for a longer sitting, exit and
   start again with `ai opencode --continue --model ...`.
-- **This laptop:** `servers/ollama.sh up` runs [Ollama](https://ollama.com) in Docker. On a CPU,
-  a small task takes seconds, but a coding agent takes minutes per change: it sends about 10,000
+- **This computer** (`local`): `servers/ollama.sh up` runs [Ollama](https://ollama.com) in Docker.
+  On a CPU, a small task takes seconds, but a coding agent takes minutes per change: it sends about 10,000
   tokens of instructions before your question.
 - **A rented GPU:** `ai gpu up <model>`; see below.
 
@@ -308,7 +308,7 @@ permission to invoke the models.
 models.yaml    the backends, and everything about each model
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
-servers/       model servers to run yourself: ollama.sh (the `laptop` backend), vllm.sh (`gpu`), which
+servers/       model servers to run yourself: ollama.sh (the `local` backend), vllm.sh (`gpu`), which
                `ai gpu` runs on a rented machine. models.sh keeps copies of models
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/gpu: what a rented GPU
@@ -321,7 +321,7 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 
 ## Roadmap
 
-1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this laptop and a GPU.
+1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this computer and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
    per run.
 3. **A rented GPU.** Done: `ai gpu`, for text and pictures. Still to come: offering to rent one when

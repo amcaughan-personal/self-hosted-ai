@@ -11,7 +11,7 @@ backends:
     base_url: https://bedrock-runtime.us-east-2.amazonaws.com/openai/v1
     key: {bedrock: us-east-2}
   # Ollama on this machine: servers/ollama.sh up
-  laptop:
+  local:
     base_url: http://localhost:11434/v1
     context: 32768 # set in servers/ollama.sh
   # vLLM on a rented GPU machine (ai gpu up <model>), or on this one's own GPU
@@ -33,12 +33,12 @@ server_image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654
 #   serve    the container that runs it: the GPU memory and ordinary memory it needs, in GB, and
 #            its options for vLLM, from its makers' page
 models:
-  # For testing, not real work: small enough for a laptop or one 24 GB GPU, and on every backend.
+  # For testing, not real work: small enough to run at home, and on every backend.
   gpt-oss-20b:
     context: 128000
     ids:
       bedrock: openai.gpt-oss-20b-1:0
-      laptop: gpt-oss:20b
+      local: gpt-oss:20b
       gpu: gpt-oss-20b
     source: openai/gpt-oss-20b@6cee5e81ee83917806bbde320786a8fb61efebee
     serve:
