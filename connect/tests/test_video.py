@@ -3,11 +3,11 @@ import io
 import json
 import re
 import struct
+import tomllib
 from email import message_from_bytes
 from pathlib import Path
 
 import pytest
-import yaml
 from folders import write
 from PIL import Image
 
@@ -161,17 +161,7 @@ def test_a_picture_goes_to_a_model_that_can_use_it(server, tmp_path):
 
 # As models/README.md explains it, so that what it says works.
 README = (Path(__file__).parents[2] / "models/README.md").read_text()
-EXAMPLE = yaml.safe_load(re.search(r"^  ```yaml\n(  writer:.*?)^  ```", README, re.DOTALL | re.MULTILINE)[1])
-
-
-def test_the_example_of_a_writer_has_only_words_for_keys():
-    assert set(EXAMPLE["writer"]) == {
-        "model",
-        "backend",
-        "rules",
-        "send",
-        "answer",
-    }  # YAML reads `on` as true
+EXAMPLE = tomllib.loads(re.search(r"^  ```toml\n(.*?)^  ```", README, re.DOTALL | re.MULTILINE)[1])
 
 
 PLANNED = CATALOG | {

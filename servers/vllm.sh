@@ -5,7 +5,7 @@
 #   servers/vllm.sh up <model>    build its Dockerfile and start it. The first time, it downloads the model
 #   servers/vllm.sh down          stop it. The download stays in the Docker volume
 #
-# models/<model>/ says how to run each: model.yaml, and a Dockerfile for its server.
+# models/<model>/ says how to run each: model.toml, and a Dockerfile for its server.
 # To use a copy from save_model.py instead of downloading: MODEL_DIR=<its folder>
 set -euo pipefail
 

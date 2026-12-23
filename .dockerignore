@@ -10,7 +10,7 @@
 !connect/uv.lock
 !connect/.python-version
 !connect/src/
-!config.yaml
+!config.toml
 !models/
 !tasks/
 **/__pycache__

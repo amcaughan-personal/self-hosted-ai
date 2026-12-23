@@ -5,10 +5,10 @@ import importlib.util
 import io
 import json
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
-import yaml
 
 spec = importlib.util.spec_from_file_location(
     "save_model", Path(__file__).parents[2] / "servers" / "save_model.py"
@@ -102,7 +102,7 @@ def test_another_version_of_the_same_size_is_replaced(hub, tmp_path):
 
 def test_every_server_is_listed_to_be_saved():
     repo = Path(__file__).parents[2]
-    archive = yaml.safe_load((repo / "config.yaml").read_text())["archive"].values()
+    archive = tomllib.loads((repo / "config.toml").read_text())["archive"].values()
     for file in repo.glob("models/*/Dockerfile"):
         [image] = re.findall(r"^FROM (\S+)", file.read_text(), re.MULTILINE)
         assert f"docker:{image}" in [entry["source"] for entry in archive], file

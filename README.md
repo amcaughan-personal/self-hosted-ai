@@ -111,14 +111,14 @@ ai image "a red fox in snow" --seed 7 --set num_inference_steps=20
 Without `--model`, it goes to the picture model that's running, or else the usual one. Speech and video
 work the same way. An agent uses the text model that's running, if there is one, but has no usual one.
 
-A model's usual settings are in `models/<name>/model.yaml`; `--set` changes one for that picture. Each file also
+A model's usual settings are in `models/<name>/model.toml`; `--set` changes one for that picture. Each file also
 holds its prompt, model, seed, size and settings, so you can make it again.
 
-To save them somewhere else every time, put this in `~/.config/ai/config.yaml`. For just one, add
+To save them somewhere else every time, put this in `~/.config/ai/config.toml`. For just one, add
 `--out <folder>`.
 
-```yaml
-output: ~/Pictures/ai
+```toml
+output = "~/Pictures/ai"
 ```
 
 When you're finished, `ai ec2 down`, as above.
@@ -160,7 +160,7 @@ They're up to 5 seconds long, without sound. These use `wan2.2-5b`, which takes 
 picture's shape. A shorter or smaller one is quicker, so it's a cheap way to try an idea. Say what
 moves, and how the camera moves, not only what's there.
 
-Some video models only understand a detailed scene plan. Give one a `writer` in its `model.yaml`, and that text
+Some video models only understand a detailed scene plan. Give one a `writer` in its `model.toml`, and that text
 model turns your sentence into the plan first.
 
 ### If something goes wrong
@@ -183,16 +183,16 @@ Each part knows only the contract with the next, so any of them can be replaced:
  AGENT                    CONNECTION                    BACKEND                  PLACE
  opencode, run-task,  ──  URL, key, model name    ──►   anything that speaks ──  AWS, a company's API,
  any command              (`ai` makes it from           the OpenAI chat API      this computer, a GPU
-                          models/ and config.yaml)
+                          models/ and config.toml)
 ```
 
 - **Agents** get the connection as `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENAI_MODEL`. Any
   command works: `ai <command> --model <name>`. One with its own configuration format (OpenCode)
   has a small adapter in `connect/src/connect/agents.py`, the only place that knows the format.
-- **`models/<name>/`** is everything about one model. `model.yaml` says what each backend calls it and,
+- **`models/<name>/`** is everything about one model. `model.toml` says what each backend calls it and,
   for one we can run ourselves, where it comes from and the GPU it needs. Its `Dockerfile` is the server
   for it: the version, options, and anything else it needs. The machine that runs the model builds it.
-- **`config.yaml`** says which backends exist. Agents and tasks never name one.
+- **`config.toml`** says which backends exist. Agents and tasks never name one.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
   offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, speech and video, it's
   OpenAI's APIs for those.)
@@ -260,7 +260,7 @@ It has no open ports. The connection is an AWS Session Manager tunnel, which nee
 and [its plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 
 Nothing on the machine is kept, so each one starts by fetching the model. It uses our saved copy
-(below) if the bucket has a complete one, and otherwise downloads the exact version in `model.yaml`
+(below) if the bucket has a complete one, and otherwise downloads the exact version in `model.toml`
 from Hugging Face.
 
 `servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
@@ -270,14 +270,14 @@ it: `MODEL_DIR=<folder> ai local up <model>`.
 ## Saved models
 
 Open models can be withdrawn, so the ones worth keeping are copied to a private S3 bucket.
-They're the ones marked `saved` in their `model.yaml`, or under `archive` in `config.yaml`, each at an exact version.
+They're the ones marked `saved` in their `model.toml`, or under `archive` in `config.toml`, each at an exact version.
 
 ```bash
 servers/models.sh save qwen4-35b     # copy one in, with a small rented machine
 servers/models.sh list               # what's saved
 ```
 
-A rented machine uses a copy only if it's of the version in `model.yaml`. Each file is kept only if it
+A rented machine uses a copy only if it's of the version in `model.toml`. Each file is kept only if it
 matches its publisher's checksum. Models too big to run here can be
 `frozen` (S3 Glacier Deep Archive): about $1 a month per 1,000 GB, but reading one takes 12 to 48
 hours and costs extra, and it's billed for at least 180 days even if deleted sooner.
@@ -287,27 +287,26 @@ For a copy that doesn't depend on AWS either, on an external drive:
 
 ## Adding things
 
-**A backend** is an entry in `config.yaml`. For example, a company's API:
+**A backend** is an entry in `config.toml`. For example, a company's API:
 
-```yaml
-backends:
-  some-company:
-    base_url: https://api.example.com/v1
-    key: {env: SOME_COMPANY_API_KEY}
+```toml
+[backends.some-company]
+base_url = "https://api.example.com/v1"
+key = { env = "SOME_COMPANY_API_KEY" }
 ```
 
 **A place that `ai` can start models in**, as it does on a rented machine, also needs a Python module that
 does what `connect/src/connect/place.py` lists, and a line in `where.py`. Nothing else has to change.
 
-**A model** is a folder in `models/`, whose `model.yaml` has its name on each backend that has it
+**A model** is a folder in `models/`, whose `model.toml` has its name on each backend that has it
 ([what else can go in it](models/README.md)). On Bedrock, the leading open
 models work this way (Kimi, GLM, DeepSeek, Qwen, MiniMax, gpt-oss, Mistral). Amazon's Nova doesn't:
 it isn't fully compatible with the protocol. Claude isn't listed because this AWS account can't use
 it on Bedrock yet.
 
 **A model that's only for you** goes in `models/` too, hidden from git:
-`echo '*' > models/<name>/.gitignore`. A backend that's only for you goes in `~/.config/ai/config.yaml`,
-in the same format as `config.yaml`. Yours wins if both use the same name.
+`echo '*' > models/<name>/.gitignore`. A backend that's only for you goes in `~/.config/ai/config.toml`,
+in the same format as `config.toml`. Yours wins if both use the same name.
 
 **A model for the rented GPU** also needs:
 
@@ -331,13 +330,14 @@ machine type. A Terraform plan doesn't check that.
 
 A task is a folder with a prompt and the tools the model may use:
 
-```yaml
-# tasks/hello/task.yaml: the smoke test
-description: Write a one-line file to the workspace.
-tools: [write_file]
-prompt: |
-  Write a file called hi.txt containing "hi".
-  Then reply with one line saying whether it worked.
+```toml
+# tasks/hello/task.toml: the smoke test
+description = "Write a one-line file to the workspace."
+tools = ["write_file"]
+prompt = """
+Write a file called hi.txt containing "hi".
+Then reply with one line saying whether it worked.
+"""
 ```
 
 `run-task` (`runner/`) is a deliberately small agent, built on
@@ -368,7 +368,7 @@ ai drill --times 3                        # every task, everywhere that answers,
 ai drill --agent opencode --model glm-5   # through OpenCode, on one model
 ```
 
-A task takes part if its `task.yaml` says what it should produce, under `expect`: file names, and
+A task takes part if its `task.toml` says what it should produce, under `expect`: file names, and
 what should be in them. Its `files/`, if it has any, are copied into the workspace first.
 
 | Task | Checks |
@@ -386,7 +386,7 @@ to run, so one failure means little.
 ## Running in the cloud
 
 Every commit on main gets an image in ECR, `self-hosted-ai-runner:<commit>`, for x86 and ARM, with
-`ai`, `run-task`, `config.yaml`, `models/` and `tasks/`:
+`ai`, `run-task`, `config.toml`, `models/` and `tasks/`:
 
 ```bash
 eval "$(aws configure export-credentials --format env)"
@@ -405,7 +405,7 @@ permission to invoke the models.
 
 ```
 models/        a folder for each model: everything about it, and the server that runs it
-config.yaml    the backends
+config.toml    the backends
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
 servers/       what starts a model's server: vllm.sh, on a rented machine or this one, and

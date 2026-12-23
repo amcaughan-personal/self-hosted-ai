@@ -1,6 +1,6 @@
 """Where each model can run, and what's running now. Only this file knows which places `ai` can start
 a model in: another one, such as a Kubernetes cluster, is a module that does what place.py says, a line
-in PLACES, and a backend in config.yaml."""
+in PLACES, and a backend in config.toml."""
 
 from collections.abc import Iterator
 from typing import Any

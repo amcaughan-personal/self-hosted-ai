@@ -1,4 +1,4 @@
-"""How to run a model on a GPU of our own: its Dockerfile, and what its model.yaml says. The
+"""How to run a model on a GPU of our own: its Dockerfile, and what its model.toml says. The
 scripts in servers/ read it as Bash, from `ai serving <model>` and `ai saved`."""
 
 import base64
@@ -7,7 +7,7 @@ import shlex
 import tarfile
 from typing import Any
 
-NOT_SENT = (".gitignore", "model.yaml", "prompt.md")  # they aren't for the server, and space is short
+NOT_SENT = (".gitignore", "model.toml", "prompt.md")  # they aren't for the server, and space is short
 
 
 def serving(catalog: dict[str, Any], name: str) -> str:

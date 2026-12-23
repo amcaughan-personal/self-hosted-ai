@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "Runs one task with one model: a Strands agent, a prompt and the tools it may use."
 requires-python = ">=3.14"
 dependencies = [
-    "pyyaml>=6.0.5",
     "strands-agents[openai]>=1.70.0",
 ]
 

@@ -1,6 +1,7 @@
 """The `ai` command: start any agent on any model. `ai help` (HELP below) says how."""
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -10,8 +11,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
-
-import yaml
 
 from connect import image, menu, speech, video, writer
 from connect.actions import NAMES, Action, can, choose
@@ -102,16 +101,16 @@ If it doesn't work:
   can't connect to the ec2 backend           rent a machine: ai ec2 up <model> (from $0.80 an hour)
 
 Each model has a folder in {path}/models, whose README explains it.
-Backends are in config.yaml beside it, plus your own in ~/.config/ai/config.yaml.
+Backends are in config.toml beside it, plus your own in ~/.config/ai/config.toml.
 Set AI_CONFIG to use another folder with those two instead.
 
-Your settings, also in ~/.config/ai/config.yaml:
-  output: <folder>     where pictures, speech and videos are saved
+Your settings, also in ~/.config/ai/config.toml:
+  output = "<folder>"   where pictures, speech and videos are saved
 """
 
 
 def main() -> None:
-    path, own = REPO, Path.home() / ".config/ai/config.yaml"
+    path, own = REPO, Path.home() / ".config/ai/config.toml"
     if "AI_CONFIG" in os.environ:
         path, own = Path(os.environ["AI_CONFIG"]), None
     catalog = load_catalog(path, own)
@@ -360,7 +359,7 @@ MAKERS = {"image": _image, "speech": _speech, "video": _video}
 
 
 def _settings(changes: list[str]) -> dict[str, Any]:
-    """What --set asks for. Values are read as in model.yaml, so 4 is a number."""
+    """What --set asks for. Values are read as JSON if they can be, so 4 is a number."""
     settings = {}
     for change in changes:
         name, equals, value = change.partition("=")
@@ -369,9 +368,9 @@ def _settings(changes: list[str]) -> dict[str, Any]:
         if name in ("model", "prompt", "size", "seed", "input"):
             raise ValueError(f"--set can't change the {name}: it has its own place (see `ai help`)")
         try:
-            settings[name] = yaml.safe_load(value)
-        except yaml.YAMLError:
-            raise ValueError(f"--set {change}: can't read that value") from None
+            settings[name] = json.loads(value)
+        except ValueError:
+            settings[name] = value
     return settings
 
 

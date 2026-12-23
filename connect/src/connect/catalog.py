@@ -1,14 +1,13 @@
-"""What config.yaml and models/ say, and what a connection is: all an agent needs to reach a model,
+"""What config.toml and models/ say, and what a connection is: all an agent needs to reach a model,
 wherever it runs. That's a URL that speaks the OpenAI chat API, a key, and the model's name there."""
 
 import json
 import os
+import tomllib
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 
 @dataclass(frozen=True)
@@ -24,16 +23,16 @@ class Connection:
 
 
 def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
-    """What's in a folder's config.yaml, and in the user's own file of that format if there is one, plus
+    """What's in a folder's config.toml, and in the user's own file of that format if there is one, plus
     each model in its models/<name>/. The default for what each makes comes first."""
     catalog: dict[str, Any] = {}
-    for file in [folder / "config.yaml", own]:
+    for file in [folder / "config.toml", own]:
         if file and file.is_file():
-            for part, entries in (yaml.safe_load(file.read_text()) or {}).items():
+            for part, entries in tomllib.loads(file.read_text()).items():
                 catalog[part] = catalog.get(part, {}) | entries if isinstance(entries, dict) else entries
     models = {
-        file.parent.name: {"folder": file.parent} | yaml.safe_load(file.read_text())
-        for file in folder.glob("models/*/model.yaml")
+        file.parent.name: {"folder": file.parent} | tomllib.loads(file.read_text())
+        for file in folder.glob("models/*/model.toml")
     }
     order = sorted(models, key=lambda name: (not models[name].get("default"), name))
     return catalog | {"models": {name: models[name] for name in order}}
