@@ -1,10 +1,13 @@
 import base64
 import io
 import json
+import re
 import struct
 from email import message_from_bytes
+from pathlib import Path
 
 import pytest
+import yaml
 from folders import write
 from PIL import Image
 
@@ -155,19 +158,28 @@ def test_a_picture_goes_to_a_model_that_can_use_it(server, tmp_path):
     assert fields(asked[0])["model"] == b"d1"
 
 
+# As models/README.md explains it, so that what it says works.
+README = (Path(__file__).parents[2] / "models/README.md").read_text()
+EXAMPLE = yaml.safe_load(re.search(r"^  ```yaml\n(  writer:.*?)^  ```", README, re.DOTALL | re.MULTILINE)[1])
+
+
+def test_the_example_of_a_writer_has_only_words_for_keys():
+    assert set(EXAMPLE["writer"]) == {
+        "model",
+        "backend",
+        "rules",
+        "send",
+        "answer",
+    }  # YAML reads `on` as true
+
+
 PLANNED = CATALOG | {
     "models": {
         "talker": {"ids": {"ec2": "t1"}},
         "planner": CATALOG["models"]["director"]
         | {
             "ids": {"ec2": "p1"},
-            "writer": {
-                "model": "talker",
-                "on": "ec2",
-                "rules": "prompt.md",
-                "send": {"original_prompt": "prompt", "duration_sec": "seconds"},
-                "answer": "refined_prompt",
-            },
+            "writer": EXAMPLE["writer"] | {"model": "talker", "backend": "ec2"},
             "settings": {"seconds": 5, "fps": 24, "num_frames": 121},
         },
     }

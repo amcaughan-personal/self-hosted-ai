@@ -39,7 +39,7 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
   ```yaml
   writer:
     model: gpt-oss-20b    # which text model. One that sees pictures, if this can start from one
-    on: bedrock           # where it runs
+    backend: bedrock      # where it runs
     rules: prompt.md      # what it's told: a file in this folder
     send: {original_prompt: prompt, duration_sec: seconds}  # its request, as JSON: names, and what they hold
     answer: refined_prompt  # where the finished prompt is in the JSON that it answers with
