@@ -5,7 +5,7 @@
 #   servers/vllm.sh up <model>    build its Dockerfile and start it. The first time, it downloads the model
 #   servers/vllm.sh down          stop it. The download stays in the Docker volume
 #
-# models.yaml says which models it can run. servers/<model>/Dockerfile is the server for each.
+# models/<model>/ says how to run each: model.yaml, and a Dockerfile for its server.
 # To use a copy from save_model.py instead of downloading: MODEL_DIR=<its folder>
 set -euo pipefail
 
@@ -19,7 +19,7 @@ usage() {
 
 up() { # <model>
   local model=$1 serving source="" files="" options=() place=() usual=() at folder
-  # What to run comes from models.yaml. A rented machine doesn't have that, so `ai ec2` sends the answer.
+  # What to run comes from models/. A rented machine doesn't have that, so `ai ec2` sends the answer.
   if [ -n "${SERVING:-}" ]; then serving=$(cat "$SERVING"); else serving=$(ai serving "$model"); fi
   eval "$serving"
   folder=$(mktemp -d)

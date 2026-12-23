@@ -1,0 +1,5 @@
+about: older than qwen4-35b, on a cheaper machine
+context: 128000
+source: Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81
+serve:
+  gpu_memory: 48

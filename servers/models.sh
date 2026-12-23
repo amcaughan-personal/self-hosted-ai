@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Our own copies of open models, in a private S3 bucket, in case the originals disappear.
-# models.yaml says which (`saved`), and where each comes from.
+# Each one's model.yaml says whether to (`saved`), and where it comes from. So does `archive` in config.yaml.
 #
 #   servers/models.sh save <name>...    copy them in, using a small rented machine (about $0.25/hour)
 #   servers/models.sh list              what's saved, and whether a copy is running
@@ -37,7 +37,7 @@ find_machine() {
 save_command() { # <name>
   local storage source
   read -r storage source < <(awk -v name="$1" '$1 == name { print $2, $3 }' <<<"$wanted") ||
-    fail "$1 isn't marked as saved in models.yaml"
+    fail "$1 isn't marked as saved"
   printf 'python3 /opt/save_model.py %s s3://%s/%s' "$source" "$bucket" "$1"
   [ "$storage" != frozen ] || printf ' --frozen'
 }

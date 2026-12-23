@@ -64,10 +64,10 @@ def ec2(tmp_path):
     (tmp_path / "sitecustomize.py").write_text(
         "import time\nreal = time.sleep\ntime.sleep = lambda seconds: real(min(seconds, 0.05))\n"
     )
-    catalog = yaml.safe_load((REPO / "models.yaml").read_text())
+    catalog = yaml.safe_load((REPO / "config.yaml").read_text())
     catalog["backends"]["ec2"]["base_url"] = "http://localhost:1/v1"  # nothing answers there
-    (tmp_path / "models.yaml").write_text(yaml.safe_dump(catalog))
-    shutil.copytree(REPO / "servers", tmp_path / "servers")
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(catalog))
+    shutil.copytree(REPO / "models", tmp_path / "models")
 
     def run(*args, script=(AI, "ec2"), **env):
         return subprocess.run(
@@ -85,7 +85,7 @@ def environment(tmp_path):
     return os.environ | {
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "PYTHONPATH": str(tmp_path),
-        "MODELS_FILE": str(tmp_path / "models.yaml"),
+        "AI_CONFIG": str(tmp_path),
         "STATE": str(tmp_path),
     }
 
@@ -179,9 +179,9 @@ def server(ec2, tmp_path):
 
     server = HTTPServer(("localhost", 0), Models)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    catalog = yaml.safe_load((tmp_path / "models.yaml").read_text())
+    catalog = yaml.safe_load((tmp_path / "config.yaml").read_text())
     catalog["backends"]["ec2"]["base_url"] = f"http://localhost:{server.server_port}/v1"
-    (tmp_path / "models.yaml").write_text(yaml.safe_dump(catalog))
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(catalog))
     yield
     server.shutdown()
 
@@ -298,20 +298,18 @@ def test_a_script_is_never_asked_and_never_rents(ec2, server, tmp_path):
 
 def test_another_model_on_the_machine_is_left_alone(ec2, server, tmp_path):
     running(tmp_path)
-    catalog = (tmp_path / "models.yaml").read_text()
-    (tmp_path / "models.yaml").write_text(re.sub(r"localhost:\d+/v1", "localhost:1/v1", catalog))
+    catalog = (tmp_path / "config.yaml").read_text()
+    (tmp_path / "config.yaml").write_text(re.sub(r"localhost:\d+/v1", "localhost:1/v1", catalog))
     _, said = at_a_terminal(tmp_path, "y", *HI)
     assert "the rented machine is running gpt-oss-20b" in said
     assert (tmp_path / "machine").exists()
 
 
 def test_a_model_that_no_machine_can_run_is_refused(ec2, tmp_path):
-    catalog = yaml.safe_load((tmp_path / "models.yaml").read_text())
-    catalog["models"]["huge"] = {"source": "a/b@c", "serve": {"gpu_memory": 999}}
-    (tmp_path / "models.yaml").write_text(yaml.safe_dump(catalog))
-    shutil.copytree(tmp_path / "servers/gpt-oss-20b", tmp_path / "servers/huge")
+    shutil.copytree(tmp_path / "models/gpt-oss-20b", tmp_path / "models/huge")
+    (tmp_path / "models/huge/model.yaml").write_text("{source: a/b@c, serve: {gpu_memory: 999}}")
     assert "needs a bigger machine" in ec2("up", "huge").stderr
-    assert "doesn't say how to serve 'gpt-9'" in ec2("up", "gpt-9").stderr
+    assert "nothing says how to serve 'gpt-9'" in ec2("up", "gpt-9").stderr
     assert calls(tmp_path) == ""
 
 

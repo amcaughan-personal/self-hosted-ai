@@ -92,7 +92,7 @@ ai image "a red fox asleep in snow" --count 4
 ai image "a red fox in snow" --seed 7 --set num_inference_steps=20
 ```
 
-A model's usual settings are in `models.yaml`; `--set` changes one for that picture. Each file also
+A model's usual settings are in `models/<name>/model.yaml`; `--set` changes one for that picture. Each file also
 holds its prompt, model, seed, size and settings, so you can make it again.
 
 To save them somewhere else every time, put this in `~/.config/ai/config.yaml`. For just one, add
@@ -139,7 +139,7 @@ better but takes most of an hour, and can't start from a picture. With `--from`,
 picture's shape. A shorter or smaller one is quicker, so it's a cheap way to try an idea. Say what
 moves, and how the camera moves, not only what's there.
 
-Some video models only understand a detailed scene plan. Give one a `writer` in its entry, and that text
+Some video models only understand a detailed scene plan. Give one a `writer` in its `model.yaml`, and that text
 model turns your sentence into the plan first.
 
 ### If something goes wrong
@@ -162,17 +162,16 @@ Each part knows only the contract with the next, so any of them can be replaced:
  AGENT                    CONNECTION                    BACKEND                  PLACE
  opencode, run-task,  ──  URL, key, model name    ──►   anything that speaks ──  AWS, a company's API,
  any command              (`ai` makes it from           the OpenAI chat API      this computer, a GPU
-                          models.yaml)
+                          models/ and config.yaml)
 ```
 
 - **Agents** get the connection as `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENAI_MODEL`. Any
   command works: `ai <command> --model <name>`. One with its own configuration format (OpenCode)
   has a small adapter in `connect/src/connect/agents.py`, the only place that knows the format.
-- **`models.yaml`** says which backends exist, and everything about each model: what each backend
-  calls it and, for one we can run ourselves, where it comes from and the GPU it needs. Agents and
-  tasks never name a backend.
-- **`servers/<model>/Dockerfile`** is the server for a model we run ourselves: its version, options, and
-  anything else it needs. The machine that runs the model builds it.
+- **`models/<name>/`** is everything about one model. `model.yaml` says what each backend calls it and,
+  for one we can run ourselves, where it comes from and the GPU it needs. Its `Dockerfile` is the server
+  for it: the version, options, and anything else it needs. The machine that runs the model builds it.
+- **`config.yaml`** says which backends exist. Agents and tasks never name one.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
   offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, speech and video, it's
   OpenAI's APIs for those.)
@@ -239,7 +238,7 @@ It has no open ports. The connection is an AWS Session Manager tunnel, which nee
 and [its plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 
 Nothing on the machine is kept, so each one starts by fetching the model. It uses our saved copy
-(below) if the bucket has a complete one, and otherwise downloads the exact version in `models.yaml`
+(below) if the bucket has a complete one, and otherwise downloads the exact version in `model.yaml`
 from Hugging Face.
 
 `servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
@@ -249,7 +248,7 @@ it: `MODEL_DIR=<folder> ai local up <model>`.
 ## Saved models
 
 Open models can be withdrawn, so the ones worth keeping are copied to a private S3 bucket.
-They're the ones marked `saved` in `models.yaml`, each at an exact version.
+They're the ones marked `saved` in their `model.yaml`, or under `archive` in `config.yaml`, each at an exact version.
 
 ```bash
 servers/models.sh save qwen4-35b     # copy one in, with a small rented machine
@@ -261,11 +260,11 @@ Each file is kept only if it matches its publisher's checksum. Models too big to
 hours and costs extra, and it's billed for at least 180 days even if deleted sooner.
 
 For a copy that doesn't depend on AWS either, on an external drive:
-`servers/save_model.py <its source in models.yaml> /mnt/drive/<name>`. It needs only Python.
+`servers/save_model.py <its source> /mnt/drive/<name>`. It needs only Python.
 
 ## Adding things
 
-**A backend** is an entry in `models.yaml`. For example, a company's API:
+**A backend** is an entry in `config.yaml`. For example, a company's API:
 
 ```yaml
 backends:
@@ -274,20 +273,21 @@ backends:
     key: {env: SOME_COMPANY_API_KEY}
 ```
 
-**A model** is an entry with its name on each backend that has it. On Bedrock, the leading open
+**A model** is a folder in `models/`, whose `model.yaml` has its name on each backend that has it
+([what else can go in it](models/README.md)). On Bedrock, the leading open
 models work this way (Kimi, GLM, DeepSeek, Qwen, MiniMax, gpt-oss, Mistral). Amazon's Nova doesn't:
 it isn't fully compatible with the protocol. Claude isn't listed because this AWS account can't use
 it on Bedrock yet.
 
-**A model or backend that's only for you** goes in `~/.config/ai/config.yaml`, in the same format.
-`ai` adds it to the ones here, and yours wins if both use the same name. Its Dockerfile goes in
-`~/.config/ai/servers/<model>/`.
+**A model that's only for you** goes in `models/` too, hidden from git:
+`echo '*' > models/<name>/.gitignore`. A backend that's only for you goes in `~/.config/ai/config.yaml`,
+in the same format as `config.yaml`. Yours wins if both use the same name.
 
-**A model for the rented GPU** also needs, in the same entry:
+**A model for the rented GPU** also needs:
 
 1. Its `source`, at an exact version.
 2. Under `serve`, the GPU memory it needs. `ai ec2` picks the cheapest machine that has it.
-3. A `servers/<model>/Dockerfile`: a server at an exact version, its command as `ENTRYPOINT`, and the
+3. A `Dockerfile` in its folder: a server at an exact version, its command as `ENTRYPOINT`, and the
    options its makers give as `CMD`. Read their page rather than copying another model's options.
    The model's place goes between the two. Run it as the image's `vllm` user, not root. Other files
    in the folder can be copied in.
@@ -335,7 +335,7 @@ what that can achieve. A coding agent has no such limits: it can run commands as
 
 `ai drill` runs the same tasks on every model and backend, checks what they produced, and compares:
 how many passed, and how long it took. It's the proof that switching still works, and what each
-switch would cost. Run it after changing `models.yaml`, and before relying on a new model.
+switch would cost. Run it after changing a model, and before relying on a new model.
 
 ```bash
 ai drill --times 3                        # every task, everywhere that answers, three times each
@@ -360,7 +360,7 @@ to run, so one failure means little.
 ## Running in the cloud
 
 Every commit on main gets an image in ECR, `self-hosted-ai-runner:<commit>`, for x86 and ARM, with
-`ai`, `run-task`, `models.yaml` and `tasks/`:
+`ai`, `run-task`, `config.yaml`, `models/` and `tasks/`:
 
 ```bash
 eval "$(aws configure export-credentials --format env)"
@@ -378,10 +378,11 @@ permission to invoke the models.
 ## Layout
 
 ```
-models.yaml    the backends, and everything about each model
+models/        a folder for each model: everything about it, and the server that runs it
+config.yaml    the backends
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
-servers/       model servers to run yourself: vllm.sh, on a rented machine or this one, and
+servers/       what starts a model's server: vllm.sh, on a rented machine or this one, and
                ollama.sh, on this one without a GPU. models.sh keeps copies of models
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/gpu: what a rented GPU

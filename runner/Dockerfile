@@ -1,5 +1,5 @@
 # The runner image: `ai run-task <task folder> --model <name> --workspace <s3://... | folder>`.
-# Built from the repo root, so the connector (connect/), the model catalog (models.yaml) and the
+# Built from the repo root, so the connector (connect/), the models (config.yaml, models/) and the
 # smoke-test task are baked in next to the runner. Workflow images build FROM this one and add their tasks.
 # checkov:skip=CKV_DOCKER_2:A batch task, not a service: Kubernetes tracks it by its exit code
 FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
@@ -14,7 +14,8 @@ RUN uv sync --project runner --frozen --no-dev --no-install-project \
 COPY runner/src runner/src
 COPY connect/src connect/src
 RUN uv sync --project runner --frozen --no-dev && uv sync --project connect --frozen --no-dev
-COPY models.yaml ./
+COPY config.yaml ./
+COPY models ./models
 COPY tasks ./tasks
 
 RUN useradd --uid 10001 --no-create-home runner

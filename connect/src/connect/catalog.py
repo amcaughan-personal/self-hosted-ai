@@ -1,4 +1,4 @@
-"""Turn a model and a backend, by their names in models.yaml, into a connection.
+"""Turn a model and a backend, by their names, into a connection.
 
 A connection is all an agent needs to reach a model, wherever it runs: a URL that speaks the
 OpenAI chat API, a key, and the model's name there.
@@ -18,7 +18,7 @@ import yaml
 
 @dataclass(frozen=True)
 class Connection:
-    model: str  # its name in models.yaml
+    model: str  # its name here: that of its folder in models/
     backend: str
     base_url: str
     model_id: str  # what the backend calls it
@@ -28,19 +28,20 @@ class Connection:
     voice: str = ""  # how to put a description of the voice in the text, for a model that needs that
 
 
-def load_catalog(path: Path, own: Path | None = None) -> dict[str, Any]:
-    """What's in models.yaml, plus the user's own file of the same format, if there is one."""
+def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
+    """What's in a folder's config.yaml, and in the user's own file of that format if there is one, plus
+    each model in its models/<name>/. The default for what each makes comes first."""
     catalog: dict[str, Any] = {}
-    for file in [path, own] if own and own.is_file() else [path]:
-        parts = yaml.safe_load(file.read_text()) or {}
-        for name, model in parts.get("models", {}).items():
-            if "serve" in model:
-                model["server"] = file.parent / "servers" / name  # the folder with its Dockerfile
-            if "writer" in model:
-                model["rules"] = file.parent / "prompts" / f"{name}.md"
-        for part, entries in parts.items():
-            catalog[part] = catalog.get(part, {}) | entries if isinstance(entries, dict) else entries
-    return catalog
+    for file in [folder / "config.yaml", own]:
+        if file and file.is_file():
+            for part, entries in (yaml.safe_load(file.read_text()) or {}).items():
+                catalog[part] = catalog.get(part, {}) | entries if isinstance(entries, dict) else entries
+    models = {
+        file.parent.name: {"folder": file.parent} | yaml.safe_load(file.read_text())
+        for file in folder.glob("models/*/model.yaml")
+    }
+    order = sorted(models, key=lambda name: (not models[name].get("default"), name))
+    return catalog | {"models": {name: models[name] for name in order}}
 
 
 def makes(catalog: dict[str, Any], model: str) -> str:
@@ -84,7 +85,7 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
     """The connection for a model on a backend (default: the first one the model lists)."""
     models, backends = catalog["models"], catalog["backends"]
     if model not in models:
-        raise ValueError(f"no model {model!r} in models.yaml (have: {', '.join(models)})")
+        raise ValueError(f"no model {model!r} (have: {', '.join(models)})")
     found = places(catalog, model)
     backend = backend or next(iter(found))
     if backend not in found:
@@ -93,7 +94,7 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
             raise ValueError(f"to run on this computer, {model} needs an NVIDIA GPU with {needs} GB")
         raise ValueError(f"{model} isn't on {backend!r} (it's on: {', '.join(found)})")
     if backend not in backends:
-        raise ValueError(f"no backend {backend!r} in models.yaml (have: {', '.join(backends)})")
+        raise ValueError(f"no backend {backend!r} (have: {', '.join(backends)})")
     entry = backends[backend]
     context = models[model].get("context", 0)
     return Connection(
