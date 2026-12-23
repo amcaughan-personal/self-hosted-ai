@@ -36,6 +36,8 @@ def load_catalog(path: Path, own: Path | None = None) -> dict[str, Any]:
         for name, model in parts.get("models", {}).items():
             if "serve" in model:
                 model["server"] = file.parent / "servers" / name  # the folder with its Dockerfile
+            if "writer" in model:
+                model["rules"] = file.parent / "prompts" / f"{name}.md"
         for part, entries in parts.items():
             catalog[part] = catalog.get(part, {}) | entries if isinstance(entries, dict) else entries
     return catalog

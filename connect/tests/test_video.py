@@ -9,7 +9,7 @@ from PIL import Image
 
 from connect import __main__ as cli
 from connect import files, video
-from connect.catalog import resolve
+from connect.catalog import load_catalog, resolve
 
 CATALOG = {
     "backends": {"ec2": {"base_url": "http://localhost:1/v1"}},
@@ -172,9 +172,10 @@ def says(text):
 
 
 def with_rules(folder):
-    (folder / "prompt.md").write_text("the rules")
-    models = PLANNED["models"]
-    return PLANNED | {"models": models | {"planner": models["planner"] | {"server": folder}}}
+    (folder / "prompts").mkdir(exist_ok=True)
+    (folder / "prompts/planner.md").write_text("the rules")
+    (folder / "models.yaml").write_text(json.dumps(PLANNED))
+    return load_catalog(folder / "models.yaml")
 
 
 @pytest.mark.parametrize("inner", [json.dumps({"events": [1]}), {"events": [1]}])
