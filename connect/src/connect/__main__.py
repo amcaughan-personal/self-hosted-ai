@@ -45,7 +45,7 @@ Examples:
 
 Images:
   ai image "a red fox in snow" [--model <name>] [--on <backend>]
-    --out <folder>        save it somewhere else
+    --out <folder>        where to save it (default: {output})
     --count <n>           make several
     --size <w>x<h>        default: 1024x1024
     --seed <n>            the same seed, prompt and model make the same picture again. It's
@@ -71,15 +71,19 @@ If it doesn't work:
   can't connect to the gpu backend           rent a machine: ai gpu up <model> (from $0.80 an hour)
 
 Models and backends are defined in {path},
-plus your own in ~/.config/ai/models.yaml. Set MODELS_FILE to use one other file instead.
+plus your own in ~/.config/ai/config.yaml. Set MODELS_FILE to use one other file instead.
+
+Your settings, also in ~/.config/ai/config.yaml:
+  output: <folder>     where pictures are saved
 """
 
 
 def main() -> None:
-    path, own = REPO / "models.yaml", Path.home() / ".config/ai/models.yaml"
+    path, own = REPO / "models.yaml", Path.home() / ".config/ai/config.yaml"
     if "MODELS_FILE" in os.environ:
         path, own = Path(os.environ["MODELS_FILE"]), None
     catalog = load_catalog(path, own)
+    output = Path(catalog.get("output", "~/ai-output")).expanduser()
     if sys.argv[1:2] == ["gpu"]:  # before anything else reads its arguments: some are an agent's
         sys.exit(gpu(catalog, sys.argv[2:]))
 
@@ -90,7 +94,8 @@ def main() -> None:
     args, command = parser.parse_known_args()
 
     if not command or command[0] in ("help", "-h", "--help"):
-        print(HELP.format(models=_models(catalog), backends=_backends(catalog), path=path), end="")
+        lists = {"models": _models(catalog), "backends": _backends(catalog)}
+        print(HELP.format(**lists, path=path, output=output), end="")
         return
     if command == ["models"]:
         print(_models(catalog))
@@ -104,7 +109,7 @@ def main() -> None:
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
     if command[0] == "image":
-        sys.exit(_image(catalog, args.model, args.on, command[1:]))
+        sys.exit(_image(catalog, args.model, args.on, command[1:], output))
     if not args.model:
         if command[-1] in ("-h", "--help", "--version"):
             _run(command, {})
@@ -126,10 +131,12 @@ def _run(command: list[str], env: dict[str, str]) -> NoReturn:
         sys.exit(f"ai: {command[0]} isn't installed (`ai help` says how to use ai)")
 
 
-def _image(catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str]) -> int:
+def _image(
+    catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
+) -> int:
     parser = argparse.ArgumentParser(prog="ai image", usage='ai image "<what>" [options] (see `ai help`)')
     parser.add_argument("prompt")
-    parser.add_argument("--out", type=Path, default=Path())
+    parser.add_argument("--out", type=Path, default=output)
     parser.add_argument("--count", type=int, default=1)
     parser.add_argument("--size", default="1024x1024")
     parser.add_argument("--seed", type=int)

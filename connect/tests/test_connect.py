@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -103,6 +104,20 @@ def test_your_own_file_adds_to_the_shared_one(tmp_path):
     assert list(catalog["models"]) == [*CATALOG["models"], "mine"]
     assert catalog["backends"] == CATALOG["backends"]
     assert resolve(catalog, "mine").model_id == "mine-1"
+
+
+def test_your_settings_say_where_pictures_go(tmp_path):
+    def saves_in():
+        command = [sys.executable, "-m", "connect", "help"]
+        env = {k: v for k, v in os.environ.items() if k != "MODELS_FILE"} | {"HOME": str(tmp_path)}
+        text = subprocess.run(command, env=env, capture_output=True, text=True).stdout
+        return re.search(r"where to save it \(default: (.*)\)", text)[1]
+
+    assert saves_in() == f"{tmp_path}/ai-output"
+    config = tmp_path / ".config/ai/config.yaml"
+    config.parent.mkdir(parents=True)
+    config.write_text("output: ~/pics")
+    assert saves_in() == f"{tmp_path}/pics"
 
 
 def test_help_lists_what_there_is_and_agents_keep_their_own(tmp_path):

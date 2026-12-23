@@ -64,11 +64,18 @@ ai gpu up z-image-turbo
 ```
 
 When it says it's ready, open another terminal and ask for as many as you like. Each takes a few
-seconds, and is saved in the folder you're in:
+seconds, and is saved in `~/ai-output`:
 
 ```bash
 ai image "a red fox in snow"
 ai image "a red fox asleep in snow" --count 4
+```
+
+To save them somewhere else every time, put this in `~/.config/ai/config.yaml`. For just one, add
+`--out <folder>`.
+
+```yaml
+output: ~/Pictures/ai
 ```
 
 When you're finished, `ai gpu down`, as above.
@@ -198,7 +205,7 @@ models work this way (Kimi, GLM, DeepSeek, Qwen, MiniMax, gpt-oss, Mistral). Ama
 it isn't fully compatible with the protocol. Claude isn't listed because this AWS account can't use
 it on Bedrock yet.
 
-**A model or backend that's only for you** goes in `~/.config/ai/models.yaml`, in the same format.
+**A model or backend that's only for you** goes in `~/.config/ai/config.yaml`, in the same format.
 `ai` adds it to the ones here, and yours wins if both use the same name.
 
 **A model for the rented GPU** also needs, in the same entry:
