@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   plan:
-    uses: amcaughan-personal/shared-workflows/.github/workflows/terragrunt-plan.yml@7402198aea80e50e7b2a6d9222fdbe1cc7c2bdb8 # v2.11.0
+    uses: amcaughan-personal/shared-workflows/.github/workflows/terragrunt-plan.yml@5921b112609193554571cb25fcfe3bf7b34d82e1 # v2.12.0
     with:
       aws_region: us-east-2
       terragrunt_working_dir: infra/terragrunt
