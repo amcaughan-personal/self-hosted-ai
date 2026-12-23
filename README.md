@@ -87,7 +87,7 @@ Esc goes back and `q` leaves. It asks only about what your models can do.
 ```
 Which model?
 
-  glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now   big, and much cheaper than kimi
+  glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now   big; cheaper than kimi for short tasks
 > kimi        bedrock        $4.40 in, $22.00 out/mil  ready now   the most capable
   gpt-oss     this computer                            free, slow  small and weak: for testing
   qwen4       rented (AWS)   $2.24 an hour             5-20 min    the best at code of those we run ourselves
@@ -203,8 +203,8 @@ ai video "a lighthouse in a storm" --size 704x1280 --seconds 3
 ```
 
 They're up to 5 seconds long, without sound. These use `wan2.2-5b`, which takes about 5 minutes for each.
-`--model wan2.2-14b` is better but takes most of an hour (about $1.75), and can't start from a picture. With `--from`, the video takes the
-picture's shape. A shorter or smaller one is quicker, so it's a cheap way to try an idea. Say what
+`--model wan2.2-14b` is better but takes most of an hour (about $1.75), and can't start from a picture. With
+`--from`, the video takes the picture's shape. A shorter or smaller one is quicker, so it's a cheap way to try an idea. Say what
 moves, and how the camera moves, not only what's there.
 
 Some video models only understand a detailed scene plan. Give one a `writer` in its `model.toml`, and that text
@@ -260,7 +260,7 @@ Each part knows only the contract with the next, so any of them can be replaced:
   [dev-environment](https://github.com/amcaughan-personal/dev-environment), which OpenCode and
   other agents read as they are.
 
-What this gives up: features only one vendor's own API has, such as some kinds of prompt caching.
+What this gives up: features that only one company's own API has.
 
 ## Backends, in more detail
 
@@ -277,6 +277,9 @@ What this gives up: features only one vendor's own API has, such as some kinds o
   each session says at the end what it cost. At its limit, it's stopped: $5, or the `limit` in that model's
   `model.toml`, or `--max-cost <dollars>` for one session. That only counts what goes through `ai`, and the
   last answer can go a little over. `ai drill` asks before using every paid model.
+  An agent sends the whole conversation again at each step. Kimi charges a twentieth of the price for what it
+  has already read; `glm-5` and `qwen-coder` charge all of it, so in a long session they aren't always cheaper. A
+  new session for each task costs least.
 - **A rented GPU** (`ec2`): `ai ec2 up <model>`; see below.
 
 If the model you ask for isn't running on `local` or `ec2`, `ai` offers to start it there. A script
@@ -383,7 +386,7 @@ about that company, as `ec2.py` does for AWS.
 **A model** is a folder in `models/`, whose `model.toml` has its name on each backend that has it
 ([what else can go in it](models/README.md)). On Bedrock, the leading open
 models work this way (Kimi, GLM, DeepSeek, Qwen, MiniMax, gpt-oss, Mistral). Amazon's Nova doesn't:
-it isn't fully compatible with the protocol. Claude isn't listed because this AWS account can't use
+it isn't fully compatible with the protocol. Give each its `price`: without one, `ai` can't limit what it costs. Claude isn't listed because this AWS account can't use
 it on Bedrock yet.
 
 **A model that's only for you** goes in `models/` too, hidden from git:
@@ -495,7 +498,8 @@ permission to invoke the models.
 
 ```
 models/        a folder for each model: everything about it, and the server that runs it
-config.toml    the backends
+config.toml    the backends, and the storages for saved copies
+AGENTS.md      for an agent that changes this repo: where to look, the rules, and what's surprising
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
 servers/       what starts a model's server: gpu.sh, on a rented machine or this one, and
@@ -513,11 +517,10 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 ## Roadmap
 
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this computer and a GPU.
-2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
-   per run.
+2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work.
 3. **A rented GPU.** Done: `ai ec2`, for text, pictures, speech, music and video. `ai` offers to rent one when it's
-   needed. Still to come: one command that tests a new model, and bigger models on bigger
-   machines.
+   needed. Still to come: one command that tests a new model, bigger models on bigger
+   machines, and a second company to rent from (RunPod).
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on
    Bedrock, then with a model server beside the task in the same pod, on a GPU node that exists
    only while it runs.
