@@ -2,6 +2,7 @@
 originals disappear. config.toml says where they can be, as `storage`. In each storage:
 
     <model>/                  the model's files, and SAVED.json, which says which version it is
+    loras/<model>/<name>/     the same for a LoRA
     servers/<model>.tar.zst   its server: a Docker image. servers/<model>.json says which build it is
 
 servers/save.py writes them, and servers/storage.sh finds them again when a model starts."""
@@ -9,6 +10,8 @@ servers/save.py writes them, and servers/storage.sh finds them again when a mode
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -18,15 +21,16 @@ from urllib.parse import urlsplit
 
 from connect import saver
 from connect.catalog import full_name
-from connect.ec2 import SERVERS, account, aws, find_saver
+from connect.ec2 import account, aws, find_saver
 from connect.rented import RentError
-from connect.serving import serving
+from connect.serving import SERVERS, serving
 
 EXAMPLES = """\
 examples:
   ai save qwen4-35b --to s3                    the model and its server
   ai save qwen4-35b --to drive --only server   just one of them
   ai save deepseek-v4.1-flash --to s3 --frozen
+  ai save z-image/pixel-art --to s3            one of its LoRAs
 
 config.toml lists the storages, and how to add one. For one at Amazon, this rents a small machine that
 does the copying (about $0.25 an hour) and deletes itself. For any other, this computer does it.
@@ -103,9 +107,44 @@ class Storage:
         except OSError, RentError, ValueError:
             return {}
 
+    def copy(self, path: str, folder: str) -> None:
+        """Copy a folder in it to this computer."""
+        if self.is_folder:
+            shutil.copytree(Path(self.at) / path, folder, dirs_exist_ok=True)
+        else:
+            address = f"s3://{self.bucket}/{self.prefix}{path}"
+            self._aws("s3", "sync", "--only-show-errors", address, folder)
+
+
+def is_published(source: str) -> bool:
+    """Is it `<maker>/<name>@<commit>` at Hugging Face, and not a file on this computer?"""
+    return bool(re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", source))
+
+
+def get_saved(catalog: dict[str, Any], path: str, source: str, folder: str) -> bool:
+    """Copy this version of something small here, from the first storage that has it."""
+    for name, entry in catalog.get("storage", {}).items():
+        try:
+            storage = Storage(name, entry)
+            if storage.read(f"{path}/SAVED.json").get("source") == source:
+                storage.copy(path, folder)
+                return True
+        except OSError, RentError:  # not plugged in, signed out, or frozen
+            continue
+    return False
+
 
 def _job(catalog: dict[str, Any], name: str, part: str) -> Job | None:
     """How to save a model or its server, or nothing if that isn't a thing of its own."""
+    model, _, lora = name.removeprefix("loras/").partition("/")
+    if lora:
+        model = full_name(catalog, model)
+        source = catalog["models"].get(model, {}).get("loras", {}).get(lora, {}).get("source")
+        if not source:
+            raise ValueError(f"{model} has no LoRA {lora!r}")
+        if not is_published(source):
+            raise ValueError(f"{name} is only a file here, {source}, so copy it yourself")
+        return Job(f"loras/{model}/{lora}", source=source) if part == "model" else None
     entry = catalog["models"].get(name, {})
     archive = catalog.get("archive", {})
     if "source" not in entry and name not in archive:
@@ -208,7 +247,7 @@ def saved(catalog: dict[str, Any]) -> int:
             contents = dict(zip(lists, pool.map(storage.read, lists), strict=True))
         for path, content in sorted(contents.items()):
             is_server = _is_server(path)
-            model = path.removeprefix("servers/").removesuffix(".json") if is_server else path.split("/")[0]
+            model = path.removeprefix("servers/").removesuffix(".json").removesuffix("/SAVED")
             what = "server" if is_server else "model"
             inside = f"servers/{model}.tar.zst" if is_server else f"{model}/"
             frozen = any(cold for file, (_, cold) in files.items() if file.startswith(inside))
@@ -232,6 +271,10 @@ def saved(catalog: dict[str, Any]) -> int:
         if "serve" in entry
         if (parts := [p for p in ("model", "server") if _job(catalog, model, p) and (model, p) not in kept])
     ]
+    for model, entry in catalog["models"].items():
+        for name, lora in entry.get("loras", {}).items():
+            if is_published(lora["source"]) and (f"loras/{model}/{name}", "model") not in kept:
+                missing.append(f"{model}/{name} (LoRA)")
     if missing:
         print(f"Not saved: {', '.join(missing)}")
     if any(entry["at"].startswith("s3://") for entry in catalog.get("storage", {}).values()):

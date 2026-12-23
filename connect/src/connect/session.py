@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from connect import lora
 from connect.actions import ACTIONS, Action, can
 from connect.catalog import makes
 from connect.menu import KINDS, begin_with, typed, which_model
@@ -15,7 +16,7 @@ from connect.picker import pick
 from connect.where import PLACES, price, so_far
 
 Make = Callable[[list[str]], list[Path]]  # `ai image`, `ai speech` and so on, given its arguments
-FLAGS = ("size", "seconds", "voice")  # choices with an option of their own; others go through --set
+FLAGS = ("size", "seconds", "voice", "lora")  # choices with an option of their own; others go through --set
 
 
 @dataclass
@@ -38,7 +39,9 @@ class Session:
         self.able = {name: can(self.catalog, name) for name in models}
         able = self.able[self.model]
         self.actions = {a.name: a for a in ACTIONS if a.kind == self.kind and a.name in able}
-        self.choices = self.catalog["models"][self.model].get("choices", {})
+        self.choices = dict(self.catalog["models"][self.model].get("choices", {}))
+        if loras := lora.names(self.catalog, self.model):
+            self.choices["lora"] = [lora.NONE, *loras]
 
     def run(self) -> None:
         """Until the user leaves. Starts with `prompt`, if there is one."""
@@ -127,6 +130,8 @@ class Session:
             arguments += [self.actions[self.how].flag, str(self.start)]
             arguments += ["--how", self.how]
         for name, value in self.chosen.items():
+            if value == lora.NONE:
+                continue
             arguments += [f"--{name}", value] if name in FLAGS else ["--set", f"{name}={value}"]
         try:
             made = self.make(arguments)

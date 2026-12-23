@@ -19,8 +19,11 @@ def ai(tmp_path):
     drive.mkdir()
     storage = {"drive": {"at": str(drive)}, "gone": {"at": str(tmp_path / "nowhere")}}
     small = {"source": SOURCE, "serve": {"server": "container"}}
-    models = {"big": MODEL, "small": small, "rented": {"ids": {"api": "x"}}}
+    models = {"big": MODEL | {"loras": True}, "small": small, "rented": {"ids": {"api": "x"}}}
     write(tmp_path, {"storage": storage, "archive": {"huge": SOURCE}, "models": models})
+    for name, source in {"ink": SOURCE, "own": "~/own.safetensors"}.items():
+        (tmp_path / "models/big/loras" / name).mkdir(parents=True)
+        (tmp_path / "models/big/loras" / name / "lora.toml").write_text(f'source = "{source}"')
     for name in ("big", "small"):
         (tmp_path / "models" / name / "Dockerfile").write_text("FROM x")
     # An image is its build, and saving one gives that.
@@ -97,5 +100,14 @@ def test_the_list_says_whats_saved_and_what_isnt(ai, tmp_path):
     assert "big                      model   2.0 GB\n" in listed.stdout
     assert "stranger                 model   2.0 GB, no model here uses it" in listed.stdout
     assert "small                    server  0.0 GB\n" in listed.stdout
-    assert "Not saved: big (server)\n" in listed.stdout
+    assert "Not saved: big (server), big/ink (LoRA)\n" in listed.stdout
     assert "can't look in gone" in listed.stderr and listed.returncode == 1
+
+
+def test_a_lora_is_saved_beside_the_models(ai, tmp_path):
+    (tmp_path / "drive/loras/big").mkdir(parents=True)
+    keep_model(tmp_path, "loras/big/ink")
+    assert "already has loras/big/ink's model" in ai("save", "big/ink", "--to", "drive").stdout
+    assert "loras/big/ink            model   2.0 GB\n" in ai("saved").stdout
+    assert "copy it yourself" in ai("save", "big/own", "--to", "drive").stderr
+    assert "nothing says" not in ai("saved").stderr

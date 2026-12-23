@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from connect import image, menu, music, speech, storage, video, writer
+from connect import image, lora, menu, music, speech, storage, video, writer
 from connect.actions import NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, full_name, load_catalog, makes, served, short_name
@@ -75,6 +75,7 @@ Images:
     --from <picture>      change only this in it: "make the jacket red". `last` is the last one made
     --size <w>x<h>        default: 1024x1024, or the picture's shape
     --how redraw          with --from, draw it again in another style instead
+    --lora <name>         use one of the model's LoRAs. <name>:0.8 is a little weaker
     --seed <n>            the same seed, prompt and model make the same picture again. It's
                           in each file's name, and nothing is overwritten
 
@@ -265,10 +266,16 @@ def _image(
     parser.add_argument("prompt")
     parser.add_argument("--from", dest="start")
     parser.add_argument("--size")
+    parser.add_argument("--lora")
     args = parser.parse_args(arguments)
     args.start = _picture(args.start, output)
     model, backend, action = choose(catalog, "images", model, backend, args.start, args.how)
+    learned = lora.find(catalog, model, args.lora) if args.lora else None
     connection = _maker(catalog, action, model, backend, ["image", *arguments], args.set)
+    if learned:
+        args.prompt = f"{learned.begin} {args.prompt}".strip()
+        settings = connection.settings | {"lora": lora.send(connection, learned)}
+        connection = replace(connection, settings=settings)
     folder = args.out or output / connection.model
     what = "a picture" if args.count == 1 else f"{args.count} pictures"
     print(

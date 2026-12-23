@@ -9,7 +9,8 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
-CUSTOM = Path(__file__).parents[3] / "servers/custom.py"
+SERVERS = Path(__file__).parents[3] / "servers"
+CUSTOM, INCOMING = SERVERS / "custom.py", SERVERS / "incoming.py"
 NOT_SENT = (".gitignore", "model.toml", "prompt.md")  # they aren't for the server, and space is short
 
 
@@ -34,6 +35,7 @@ def serving(catalog: dict[str, Any], name: str) -> str:
     with tarfile.open(fileobj=packed, mode="w:gz") as tar:
         # A server of our own is in two halves: the model's, and the one they all share.
         shared = [CUSTOM] if (folder / "server.py").is_file() else []
+        shared += [INCOMING] if "loras" in entry else []
         for file in sorted([*folder.iterdir(), *shared], key=lambda file: file.name):
             if file.is_file() and file.name not in NOT_SENT:
                 tar.add(file, arcname=file.name)

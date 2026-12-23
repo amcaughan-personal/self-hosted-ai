@@ -187,6 +187,31 @@ needs a bigger machine, so if another model's is running, `ai ec2 down` first. T
 picture again with `z-image-turbo`, keeping the rough layout: a higher `strength`, up to 1, keeps less, and
 0.6 barely changes it.
 
+### Use a LoRA
+
+A LoRA is a small file that teaches a model something new, such as a way of drawing. It works only with the
+model it was made for, and so far only `z-image-turbo` can use them.
+
+```bash
+ai image "a lighthouse in a storm" --lora pixel-art
+ai image "a lighthouse in a storm" --lora pixel-art:0.7   # a little weaker
+```
+
+In a session from the menu, `/lora` picks one, and it's used until you change it. Nothing is fetched before
+that. Each is a small file in its model's folder, such as
+`models/z-image-turbo/loras/pixel-art/lora.toml`:
+
+```toml
+source = "tarn59/pixel_art_style_lora_z_image_turbo@0a5092d1619664d94a5a36784f92db84b3ae62bd"
+begin = "Pixel art style."   # if its maker says that prompts have to start with something
+```
+
+It comes from one of your [storages](#saved-copies) if `ai save z-image/pixel-art --to s3` has put it there, and
+otherwise from Hugging Face, always in that exact version. `source` can also be a file on this computer. Most
+LoRAs made with [ai-toolkit](https://github.com/ostris/ai-toolkit) work. For another kind, `ai` says that it
+can't use it. Check the licence of each one you add. To keep one to yourself, hide it from git as you would a
+model: `echo '*' > models/<model>/loras/<name>/.gitignore`.
+
 ### Make speech
 
 ```bash
@@ -354,6 +379,7 @@ Open models can be withdrawn, and so can the servers that run them. To keep a co
 ```bash
 ai save qwen4-35b --to s3                    # the model and its server
 ai save qwen4-35b --to s3 --only server      # or one of them
+ai save z-image/pixel-art --to s3            # one of its LoRAs
 ai saved                                     # what's saved, where, and what isn't
 ```
 
