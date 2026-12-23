@@ -25,6 +25,8 @@ mise exec -- uv tool install --editable ./runner     # the small agent that `ai 
 Check it worked: `ai models` should print a list. If it says "command not found", close the
 terminal and open a new one.
 
+Then the quickest start is `ai menu`, [explained below](#choose-from-a-menu).
+
 ### Use a coding agent
 
 Go to the folder of a project you want help with, sign in to AWS (`aws sso login`), then:
@@ -35,8 +37,9 @@ ai opencode --model kimi-k3.1
 
 Type what you want in plain English and press Enter. To leave, press Ctrl-C. This one runs on
 Amazon Bedrock: nothing to start or stop, and you pay for what
-it reads and writes ([prices](https://aws.amazon.com/bedrock/pricing/)). Nothing here limits that. The
-account's budget, in personal-infra, sends an email at $30 and $50 a month.
+it reads and writes ([prices](https://aws.amazon.com/bedrock/pricing/)). `ai` stops
+a session that reaches $5; `--max-cost 1` changes that for one session. The account's budget, in
+personal-infra, sends an email at $30 and $50 a month.
 
 ### Use your own rented GPU
 
@@ -76,20 +79,52 @@ fits. With one, `ai models` shows which others can run on `local`. They also nee
 ai menu
 ```
 
-Pick what to make, how, and with which model. It shows only what your models can do, and starts with
-what's already running. For a rented machine, it asks first.
+This is the easiest way in: you don't need to know any names or commands. The arrow keys move, Enter chooses,
+Esc goes back and `q` leaves. It asks only about what your models can do.
 
-Then it stays open. Type what you want, see the result, and ask again:
+**To code or chat**, go to your project's folder first. Choose *Chat or code*, then a model:
 
 ```
+Which model?
+  glm-5       bedrock, $1.00 in, $3.20 out per million tokens   big, and much cheaper than kimi
+> kimi        bedrock, $4.40 in, $22.00 out per million tokens  the most capable
+  gpt-oss     local                                             small and weak: for testing
+  qwen4       ec2, $2.24 an hour                                the best at code of those we run ourselves
+```
+
+The second column is where it runs. `bedrock` starts at once and charges by the token, up to a limit for each
+session. `local` is this computer, free but slow. `ec2` rents a machine by the hour: it asks first, and
+takes 5 to 20 minutes to be ready. OpenCode then opens in this folder.
+
+**To make a picture**, choose *Picture*, then *Make a new one*, then `z-image`, and say what you want:
+
+```
+What should it show?
 > a red fox in snow
-> /redraw an oil painting           from here, each request starts from the last result
+The same without the menu:
+  ai image 'a red fox in snow' --model z-image --on ec2
+```
+
+It saves the picture in `~/ai-output`, says where, and stays open for the next one:
+
+```
+> a red fox asleep in snow          make another
+> /size 1280x720                    from now on, if the model lets you choose
+> /redraw an oil painting           redraw the last one. From here, each request starts from the last result
 > /undo                             go back one
 > /new a blue fox                   start afresh
-> /size                             whatever this model lets you choose
 > /model                            the last request again, with another model that can do it
 > /quit                             it asks whether to delete the machine
 ```
+
+Those are for pictures. `/help` lists the ones for whatever you're making.
+
+**To copy a voice, sing your lyrics, or start from a picture you have**, choose that under *How?*. It offers the
+last ones you made, or you can type where a file is, such as `~/Music/me.wav`. In Windows, `C:\Users\me\photo.png`
+is `/mnt/c/Users/me/photo.png` here.
+
+**To come back to a model that's still running**, open the menu again: *Carry on with z-image, running on ec2*
+is already selected.
 
 ### Make pictures
 
