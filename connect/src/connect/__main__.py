@@ -59,7 +59,8 @@ Images:
     --out <folder>        where to save it (default: {output}/<model>)
     --set <name>=<value>  change one of the model's settings, for this picture. Repeat for more
     --count <n>           make several
-    --size <w>x<h>        default: 1024x1024
+    --from <picture>      change this one: "make the jacket red"
+    --size <w>x<h>        default: 1024x1024, or the picture's shape
     --seed <n>            the same seed, prompt and model make the same picture again. It's
                           in each file's name, and nothing is overwritten
 
@@ -192,13 +193,15 @@ def _image(
 ) -> int:
     parser = _file_parser("image")
     parser.add_argument("prompt")
-    parser.add_argument("--size", default="1024x1024")
+    parser.add_argument("--from", type=Path, dest="start")
+    parser.add_argument("--size")
     args = parser.parse_args(arguments)
+    model = _able(catalog, "images", model, args.start)
     connection = _maker(catalog, "images", model, backend, ["image", *arguments], args.set)
     folder = args.out or output / connection.model
     what = "a picture" if args.count == 1 else f"{args.count} pictures"
-    print(f"Making {what} with {connection.model} on {connection.backend}, {args.size}...", file=sys.stderr)
-    _show(image.make(connection, args.prompt, folder, args.size, args.count, args.seed), folder)
+    print(f"Making {what} with {connection.model} on {connection.backend}...", file=sys.stderr)
+    _show(image.make(connection, args.prompt, folder, args.start, args.size, args.count, args.seed), folder)
     return 0
 
 
@@ -235,13 +238,7 @@ def _video(
     parser.add_argument("--size")
     parser.add_argument("--seconds", type=int)
     args = parser.parse_args(arguments)
-    if args.start and not args.start.is_file():  # before renting a machine for it
-        raise ValueError(f"no picture at {args.start}")
-    if args.start:
-        able = [name for name, entry in catalog["models"].items() if entry.get("from_picture")]
-        if model and model not in able:
-            raise ValueError(f"{model} can't start from a picture (these can: {', '.join(able)})")
-        model = model or next(iter(able), None)
+    model = _able(catalog, "video", model, args.start)
     connection = _maker(catalog, "video", model, backend, ["video", *arguments], args.set)
     asked = {"size": args.size, "seconds": args.seconds}
     settings = connection.settings | {name: value for name, value in asked.items() if value}
@@ -255,6 +252,23 @@ def _video(
     print("  Each can take several minutes.", file=sys.stderr)
     _show(video.make(connection, args.prompt, folder, args.start, args.count, args.seed), folder)
     return 0
+
+
+def _able(catalog: dict[str, Any], kind: str, model: str | None, start: Path | None) -> str | None:
+    """The model asked for, or one for this kind of thing that can start from a picture if there is one.
+    Complains about what can't work before anything is rented for it."""
+    can = {n: e.get("from_picture") for n, e in catalog["models"].items() if makes(catalog, n) == kind}
+    if not start:
+        if can.get(model or "") == "only":
+            raise ValueError(f"{model} changes a picture: add --from <picture>")
+        return model
+    if not start.is_file():
+        raise ValueError(f"no picture at {start}")
+    able = [name for name, answer in can.items() if answer]
+    if model and model not in able:
+        raise ValueError(f"{model} can't start from a picture (these can: {', '.join(able)})")
+    # One made for it, over one that also can.
+    return model or next((name for name in able if can[name] == "only"), next(iter(able), None))
 
 
 def _file_parser(command: str) -> argparse.ArgumentParser:

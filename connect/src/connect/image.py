@@ -12,16 +12,28 @@ from connect.files import ask, save, seeds
 
 
 def make(
-    connection: Connection, prompt: str, folder: Path, size: str, count: int, seed: int | None
+    connection: Connection,
+    prompt: str,
+    folder: Path,
+    start: Path | None,
+    size: str | None,
+    count: int,
+    seed: int | None,
 ) -> Iterator[Path]:
-    """Each picture is a PNG that also holds everything that made it, to make it again."""
-    body = connection.settings | {"model": connection.model_id, "prompt": prompt, "size": size}
-    notes = {"prompt": prompt, "model": connection.model, "size": size}
-    notes["settings"] = json.dumps(connection.settings)
+    """Each picture is a PNG that also holds everything that made it, to make it again. `start` is a
+    picture to change. Without a size, the result has that picture's shape, or is square."""
+    body = connection.settings | {"model": connection.model_id, "prompt": prompt}
+    notes = {"prompt": prompt, "model": connection.model, "settings": json.dumps(connection.settings)}
+    path = "/images/generations"
+    if start:
+        path, body["image"], notes["from"] = "/images/edits", start, str(start)
+    else:
+        size = size or "1024x1024"
+    if size:
+        body["size"] = notes["size"] = size
     for number in seeds(seed, count):
-        answer = ask(
-            connection, "/images/generations", body | {"seed": number, "response_format": "b64_json"}
-        )
+        request = body | {"seed": number, "response_format": "b64_json"}
+        answer = ask(connection, path, request, form=bool(start))
         png = base64.b64decode(json.loads(answer)["data"][0]["b64_json"])
         yield save(_with_notes(png, notes | {"seed": str(number)}), folder, prompt, number, "png")
 
