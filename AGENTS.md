@@ -20,18 +20,19 @@ API, a key, and the model's name there. Some words mean one thing here:
 | A model | `models/README.md`, and the folder of a similar model. Usually no code |
 | A model that vLLM can't run | the same, plus `servers/custom.py`. Example: `models/ace-step-1.5` |
 | A company's API | `config.toml`. No code |
-| A place that rents machines | `rented.py` (what they share), `ec2.py` (an example), and a line in `where.py` |
-| Any other place | `place.py` (what each has to do), `local.py`, `where.py` |
+| A place that rents machines | `rented.py` (what they share), `ec2.py` (an example), a line in `where.py`, a backend in `config.toml` |
+| Any other place | `place.py` (what each has to do), `local.py` (an example), `where.py`, `config.toml` |
 | How an agent is started | `agents.py` |
 | What a session may cost | `meter.py`, and `price` and `limit` in `model.toml` |
 | The menu | `menu.py` (what it asks), `picker.py` (drawing lists), `session.py` (what stays open afterwards) |
 | A new kind of thing to make | `music.py` is the smallest example. Also `actions.py`, `KINDS` in `menu.py`, `example` in `place.py`, and in `__main__.py` a function, `MAKERS`, `HELP` and `_models` |
 | Saved copies | `storage.py`, `saver.py`, `servers/save.py`, `servers/storage.sh` |
-| What a rented machine does | `servers/ec2-boot.sh`, then `gpu.sh`. `stop-when-idle.sh` deletes it when it isn't used |
+| What a rented machine does | `servers/ec2-boot.sh`, then `servers/gpu.sh`. `servers/stop-when-idle.sh` deletes it when it isn't used |
 | What it's rented with | `infra/terragrunt/modules/gpu-machine` |
 | Tasks, and the small agent | `tasks/`, `runner/` |
 
-The Python files are in `connect/src/connect/` unless it says otherwise. Each begins with what it's for.
+A `.py` file with no folder here is in `connect/src/connect/`. All other paths are from the top of the repo. Each file
+begins with what it's for.
 
 ## Rules
 
