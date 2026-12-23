@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Our own copies of open models, in a private S3 bucket, in case the originals disappear.
-# Each one's model.yaml says whether to (`saved`), and where it comes from. So does `archive` in config.yaml.
+# Each one's model.toml says whether to (`saved`), and where it comes from. So does `archive` in config.toml.
 #
 #   servers/models.sh save <name>...    copy them in, using a small rented machine (about $0.25/hour)
 #   servers/models.sh list              what's saved, and whether a copy is running

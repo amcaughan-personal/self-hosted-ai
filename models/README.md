@@ -4,7 +4,7 @@ Each model has a folder here, named after it:
 
 | File | What it's for |
 |---|---|
-| `model.yaml` | everything about the model (below) |
+| `model.toml` | everything about the model (below) |
 | `Dockerfile` | the server that runs it, with its options, if we can run it on a GPU of our own |
 | `prompt.md` | how to write its prompts, if it has a `writer` |
 
@@ -18,7 +18,7 @@ echo '*' > models/<name>/.gitignore
 
 Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 
-## `model.yaml`
+## `model.toml`
 
 - `about`: a few words to choose it by.
 - `makes`: `images`, `speech` or `video`, if it doesn't write text.
@@ -36,13 +36,13 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 - `writer`: for video, a text model that turns your sentence into the prompt, for one that doesn't take
   plain sentences:
 
-  ```yaml
-  writer:
-    model: gpt-oss-20b    # which text model. One that sees pictures, if this can start from one
-    backend: bedrock      # where it runs
-    rules: prompt.md      # what it's told: a file in this folder
-    send: {original_prompt: prompt, duration_sec: seconds}  # its request, as JSON: names, and what they hold
-    answer: refined_prompt  # where the finished prompt is in the JSON that it answers with
+  ```toml
+  [writer]
+  model = "gpt-oss-20b"      # which text model. One that sees pictures, if this can start from one
+  backend = "bedrock"        # where it runs
+  rules = "prompt.md"        # what it's told: a file in this folder
+  send = { original_prompt = "prompt", duration_sec = "seconds" }  # its request, as JSON: names, and what they hold
+  answer = "refined_prompt"  # where the finished prompt is in the JSON that it answers with
   ```
 
 For one that we can run on a GPU of our own:

@@ -1,9 +1,8 @@
-"""A task is a folder with a task.yaml: a prompt and the tools the model may use.
+"""A task is a folder with a task.toml: a prompt and the tools the model may use.
 
-    description: Write a one-line file.
-    tools: [write_file]
-    prompt: |
-      Write hi.txt containing "hi".
+    description = "Write a one-line file."
+    tools = ["write_file"]
+    prompt = 'Write hi.txt containing "hi".'
 
 The tools are the task's workspace: `list_files`, `read_file`, `write_file`
 (runner/workspace.py). A task gets only the tools it lists; a new kind of tool is added here
@@ -12,11 +11,10 @@ on purpose, when a task needs it, never picked up by name from a library.
 `{name}` in the prompt is filled from the values given when the task is run.
 """
 
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 from runner.workspace import Workspace
 
@@ -31,7 +29,7 @@ class Task:
 
 
 def load_task(directory: Path) -> Task:
-    spec = yaml.safe_load((directory / "task.yaml").read_text())
+    spec = tomllib.loads((directory / "task.toml").read_text())
     return Task(description=spec.get("description", ""), prompt=spec["prompt"], tools=spec.get("tools", []))
 
 

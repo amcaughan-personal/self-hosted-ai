@@ -96,15 +96,15 @@ def test_command_line_mistakes_fail_cleanly(tmp_path):
 
 
 def test_your_own_file_adds_to_the_shared_one(tmp_path):
-    shared, own = write(tmp_path, CATALOG), tmp_path / "own.yaml"
+    shared, own = write(tmp_path, CATALOG), tmp_path / "own.toml"
     assert load_catalog(shared, own)["backends"] == CATALOG["backends"]
-    own.write_text("{output: ~/pics, backends: {mine: {base_url: http://mine}}}")
+    own.write_text('output = "~/pics"\nbackends.mine.base_url = "http://mine"')
     catalog = load_catalog(shared, own)
     assert catalog["output"] == "~/pics"
     assert catalog["backends"] == CATALOG["backends"] | {"mine": {"base_url": "http://mine"}}
 
 
-def test_each_folder_with_a_model_yaml_is_a_model_and_defaults_come_first(tmp_path):
+def test_each_folder_with_a_model_toml_is_a_model_and_defaults_come_first(tmp_path):
     models = {"a": {"about": "x"}, "b": {}, "z": {"default": True}}
     (write(tmp_path, {"models": models}) / "models/not-one").mkdir()
     found = load_catalog(tmp_path)["models"]
@@ -126,9 +126,9 @@ def test_your_settings_say_where_pictures_go(tmp_path):
         return re.search(r"where to save it \(default: (.*)/<model>\)", text)[1]
 
     assert saves_in() == f"{tmp_path}/ai-output"
-    config = tmp_path / ".config/ai/config.yaml"
+    config = tmp_path / ".config/ai/config.toml"
     config.parent.mkdir(parents=True)
-    config.write_text("output: ~/pics")
+    config.write_text('output = "~/pics"')
     assert saves_in() == f"{tmp_path}/pics"
 
 
@@ -163,7 +163,7 @@ def task(tmp_path):
     folder = tmp_path / "tasks" / "copy"
     (folder / "files").mkdir(parents=True)
     (folder / "files" / "in.txt").write_text("hi\n")
-    (folder / "task.yaml").write_text("prompt: copy it\nexpect: {out.txt: hi}\n")
+    (folder / "task.toml").write_text('prompt = "copy it"\nexpect."out.txt" = "hi"')
     return folder
 
 

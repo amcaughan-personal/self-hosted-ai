@@ -29,7 +29,7 @@ Example:
   ai local up gpt-oss-20b -- opencode
 
 With an NVIDIA GPU that's big enough, it runs the model as it is. Otherwise, it uses a compressed
-copy that needs no GPU, if its model.yaml names one: slower, and only for small models. Needs Docker.
+copy that needs no GPU, if its model.toml names one: slower, and only for small models. Needs Docker.
 """
 
 

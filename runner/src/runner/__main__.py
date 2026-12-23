@@ -28,7 +28,7 @@ from runner.workspace import Workspace
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="run-task", description="Run one task with one model.")
-    parser.add_argument("task", type=Path, help="a task folder, containing task.yaml")
+    parser.add_argument("task", type=Path, help="a task folder, containing task.toml")
     parser.add_argument(
         "--workspace", help="the folder the task's tools work in: s3://bucket/prefix or a path"
     )

@@ -30,7 +30,7 @@ jobs:
         include:
           # paths: what goes into the image (its COPY sources) and how it's built
           - image: runner
-            paths: runner connect config.yaml models tasks .dockerignore .github/workflows/images.yml
+            paths: runner connect config.toml models tasks .dockerignore .github/workflows/images.yml
     uses: amcaughan-personal/shared-workflows/.github/workflows/push-image.yml@7402198aea80e50e7b2a6d9222fdbe1cc7c2bdb8 # v2.11.0
     with:
       image: ${{ matrix.image }}

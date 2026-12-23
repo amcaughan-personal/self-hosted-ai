@@ -1,10 +1,10 @@
 """The swap drill: run the same tasks on every model, on every backend, and check the results.
 
 It's the proof that switching works, and what each switch costs in quality and time. A task can be
-drilled if its task.yaml says what it should produce:
+drilled if its task.toml says what it should produce:
 
-    expect:
-      hi.txt: hi
+    [expect]
+    "hi.txt" = "hi"
 
 Each run starts in an empty folder holding a copy of the task's files/ (if it has any). It passes if
 every expected file ends up with the expected content (.json files are compared as data). Files are
@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import tomllib
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -25,8 +26,6 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 from connect.agents import launch_task
 from connect.catalog import Connection, makes
@@ -43,7 +42,7 @@ class Result:
 
 
 def find_tasks(directory: Path, names: list[str]) -> list[Path]:
-    tasks = {path.parent.name: path.parent for path in sorted(directory.glob("*/task.yaml"))}
+    tasks = {path.parent.name: path.parent for path in sorted(directory.glob("*/task.toml"))}
     if unknown := set(names) - set(tasks):
         raise ValueError(f"no task {', '.join(sorted(unknown))} in {directory} (have: {', '.join(tasks)})")
     chosen = [tasks[name] for name in names or tasks]
@@ -130,7 +129,7 @@ def check(workspace: Path, expect: dict[str, Any]) -> str:
 
 
 def _spec(task: Path) -> dict[str, Any]:
-    return yaml.safe_load((task / "task.yaml").read_text())
+    return tomllib.loads((task / "task.toml").read_text())
 
 
 def _reach(connection: Connection) -> None:

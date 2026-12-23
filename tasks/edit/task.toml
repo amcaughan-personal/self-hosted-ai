@@ -1,0 +1,24 @@
+# Care: does it make the one change asked for, and leave everything else exactly as it was?
+description = "Change one setting in a file."
+tools = ["read_file", "write_file"]
+prompt = """
+In settings.ini, change the timeout for the reports service to 90. Change nothing else in the
+file: keep every other line, comment and blank line exactly as it is.
+"""
+
+[expect]
+"settings.ini" = """
+# Shared settings. Timeouts are in seconds.
+
+[payments]
+timeout = 30
+retries = 3
+
+[reports]
+# Raised from 45 in May; the monthly report is slow.
+timeout = 90
+retries = 1
+
+[search]
+timeout = 60
+"""

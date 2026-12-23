@@ -9,13 +9,14 @@ import signal
 import subprocess
 import threading
 import time
+import tomllib
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
-import yaml
 from aws import environment, install
+from folders import file
 
 from connect import ec2 as ec2_module
 from connect.ec2 import Machine
@@ -28,9 +29,9 @@ AI = shutil.which("ai")
 @pytest.fixture
 def ec2(tmp_path):
     install(tmp_path)
-    catalog = yaml.safe_load((REPO / "config.yaml").read_text())
+    catalog = tomllib.loads((REPO / "config.toml").read_text())
     catalog["backends"]["ec2"]["base_url"] = "http://localhost:1/v1"  # nothing answers there
-    (tmp_path / "config.yaml").write_text(yaml.safe_dump(catalog))
+    (tmp_path / "config.toml").write_text(file(catalog))
     shutil.copytree(REPO / "models", tmp_path / "models")
 
     def run(*args, script=(AI, "ec2"), **env):
@@ -163,9 +164,9 @@ def server(ec2, tmp_path):
 
     server = HTTPServer(("localhost", 0), Models)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    catalog = yaml.safe_load((tmp_path / "config.yaml").read_text())
+    catalog = tomllib.loads((tmp_path / "config.toml").read_text())
     catalog["backends"]["ec2"]["base_url"] = f"http://localhost:{server.server_port}/v1"
-    (tmp_path / "config.yaml").write_text(yaml.safe_dump(catalog))
+    (tmp_path / "config.toml").write_text(file(catalog))
     yield
     server.shutdown()
 
@@ -282,8 +283,8 @@ def test_a_script_is_never_asked_and_never_rents(ec2, server, tmp_path):
 
 def test_another_model_on_the_machine_is_left_alone(ec2, server, tmp_path):
     running(tmp_path)
-    catalog = (tmp_path / "config.yaml").read_text()
-    (tmp_path / "config.yaml").write_text(re.sub(r"localhost:\d+/v1", "localhost:1/v1", catalog))
+    catalog = (tmp_path / "config.toml").read_text()
+    (tmp_path / "config.toml").write_text(re.sub(r"localhost:\d+/v1", "localhost:1/v1", catalog))
     _, said = at_a_terminal(tmp_path, "y", *HI)
     assert "the rented machine is running gpt-oss-20b" in said
     assert (tmp_path / "machine").exists()
@@ -291,7 +292,7 @@ def test_another_model_on_the_machine_is_left_alone(ec2, server, tmp_path):
 
 def test_a_model_that_no_machine_can_run_is_refused(ec2, tmp_path):
     shutil.copytree(tmp_path / "models/gpt-oss-20b", tmp_path / "models/huge")
-    (tmp_path / "models/huge/model.yaml").write_text("{source: a/b@c, serve: {gpu_memory: 999}}")
+    (tmp_path / "models/huge/model.toml").write_text('source = "a/b@c"\nserve.gpu_memory = 999')
     assert "needs a bigger machine" in ec2("up", "huge").stderr
     assert "nothing says how to serve 'gpt-9'" in ec2("up", "gpt-9").stderr
     assert calls(tmp_path) == ""
