@@ -22,6 +22,9 @@ from connect.place import Up, ask, example
 from connect.progress import DOT, working
 from connect.where import PLACES, about, places, price, resolve
 
+# As in /proc/net/tcp: 127.0.0.1, ::1, and the first as the second would write it
+THIS_COMPUTER = ("0100007F", "0" * 24 + "01000000", "0" * 16 + "FFFF0000" + "0100007F")
+OPEN = "01"
 SECONDS = 10  # to object before something that's being made is lost
 BUSY = re.compile(r"^[a-z_]+:num_requests_(?:running|waiting)\S* [1-9]", re.MULTILINE)  # as stop-when-idle.sh
 
@@ -210,12 +213,12 @@ def _which(catalog: dict[str, Any], model: str | None, place: str | None) -> tup
 def _is_busy(address: str) -> bool:
     """Is it making something, by its own count, or sending the result? Its count doesn't include that,
     which can take longer than making a picture. So also: is anything here connected to it?"""
-    port = f":{urlsplit(address).port:04X}"
+    port = f"{urlsplit(address).port:04X}"
     for file in ("/proc/net/tcp", "/proc/net/tcp6"):
         with suppress(OSError):
             for line in Path(file).read_text().splitlines()[1:]:
                 _, _, remote, state = line.split()[:4]
-                if remote.endswith(port) and state == "01":  # open
+                if state == OPEN and remote in [f"{here}:{port}" for here in THIS_COMPUTER]:
                     return True
     try:
         with urllib.request.urlopen(f"{address.removesuffix('/v1')}/metrics", timeout=5) as response:
