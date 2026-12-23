@@ -30,7 +30,9 @@ up() { # <model>
     qwen4-35b)
       # vLLM's own build for this model, until a normal release supports it.
       image=vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
-      options=(--tool-call-parser qwen4 --reasoning-parser qwen4 --language-model-only --kv-cache-dtype fp8)
+      # Its tokenizer is code that comes with the model, at the version in saved-models.txt.
+      options=(--trust-remote-code --tool-call-parser qwen4 --reasoning-parser qwen4 --language-model-only
+        --kv-cache-dtype fp8)
       ;;
     *) usage ;;
   esac
