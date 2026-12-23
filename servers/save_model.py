@@ -120,11 +120,15 @@ def image_files(source):
     yield File("manifest.json", len(body), "sha256", hashlib.sha256(body).hexdigest(), content=body)
 
 
+def start_digest(file):
+    return hashlib.sha1(b"blob %d\0" % file.size) if file.algorithm == "git" else hashlib.sha256()
+
+
 def parts(file):
     """The file's content in PART-sized pieces, resuming when a connection drops.
 
     Raises instead of giving the last piece if the whole doesn't match its checksum."""
-    digest = hashlib.sha1(b"blob %d\0" % file.size) if file.algorithm == "git" else hashlib.sha256()
+    digest = start_digest(file)
     done, failures, piece = 0, 0, bytearray(file.content or b"")
     digest.update(piece)
     done += len(piece)
@@ -157,8 +161,15 @@ class Folder:
         self.root = Path(target)
 
     def has(self, file):
+        """Is it there, and this version of it? Another version can have the same size."""
         path = self.root / file.path
-        return path.is_file() and path.stat().st_size == file.size
+        if not path.is_file() or path.stat().st_size != file.size:
+            return False
+        digest = start_digest(file)
+        with path.open("rb") as content:
+            while chunk := content.read(1024 * 1024):
+                digest.update(chunk)
+        return digest.hexdigest() == file.checksum
 
     def write(self, file):
         path = self.root / file.path
@@ -179,6 +190,7 @@ class Bucket:
         self.frozen = frozen
 
     def has(self, file):
+        """Is it there? Only by size: models.sh never saves over another version."""
         prefix = f"{self.prefix}/{file.path}"
         found = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=prefix, MaxKeys=1).get("Contents", [])
         return any(item["Key"] == prefix and item["Size"] == file.size for item in found)

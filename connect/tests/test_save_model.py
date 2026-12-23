@@ -4,9 +4,11 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 spec = importlib.util.spec_from_file_location(
     "save_model", Path(__file__).parents[2] / "servers" / "save_model.py"
@@ -90,6 +92,20 @@ def test_running_again_downloads_only_whats_missing(hub, tmp_path):
     hub["downloads"].clear()
     save_model.save(SOURCE, str(tmp_path))
     assert hub["downloads"] == [("config.json", 0)]
+
+
+def test_another_version_of_the_same_size_is_replaced(hub, tmp_path):
+    (tmp_path / "weights.bin").write_bytes(WEIGHTS[::-1])
+    save_model.save(SOURCE, str(tmp_path))
+    assert (tmp_path / "weights.bin").read_bytes() == WEIGHTS
+
+
+def test_every_server_is_listed_to_be_saved():
+    repo = Path(__file__).parents[2]
+    archive = yaml.safe_load((repo / "config.yaml").read_text())["archive"].values()
+    for file in repo.glob("models/*/Dockerfile"):
+        [image] = re.findall(r"^FROM (\S+)", file.read_text(), re.MULTILINE)
+        assert f"docker:{image}" in [entry["source"] for entry in archive], file
 
 
 def test_the_exact_version_is_required(tmp_path):
