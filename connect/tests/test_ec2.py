@@ -17,6 +17,9 @@ import pytest
 import yaml
 from aws import environment, install
 
+from connect import ec2 as ec2_module
+from connect.ec2 import Machine
+
 REPO = Path(__file__).parents[2]
 MODELS_SH = REPO / "servers" / "models.sh"
 AI = shutil.which("ai")
@@ -58,7 +61,7 @@ def hours_left(tmp_path, timer="self-hosted-ai-gpu-stop-i-0abc"):
 
 def test_up_sets_a_deadline_for_that_machine(ec2, tmp_path):
     result = ec2("up", "qwen3.8-27b", "--hours", "2")
-    assert "at most $3.72 for 2 h" in result.stdout
+    assert "at most about $3.72 for 2 h" in result.stdout
     assert hours_left(tmp_path) == pytest.approx(2, abs=0.05)
     target = json.loads((tmp_path / "target").read_text())
     assert json.loads(target["Input"]) == {"InstanceIds": ["i-0abc"]}
@@ -76,14 +79,43 @@ def test_up_tries_each_data_centre_only_when_one_is_full(ec2, tmp_path):
     result = ec2("up", "qwen3.8-27b", FAIL="run-instances", ERROR="InsufficientInstanceCapacity")
     assert "no free g6e.xlarge" in result.stderr
     assert calls(tmp_path).count("run-instances") == 2
+    ec2("up", "qwen3.8-27b", FAIL="run-instances", ERROR="Unsupported: not in this zone")
+    assert calls(tmp_path).count("run-instances") == 4
     ec2("up", "qwen3.8-27b", FAIL="run-instances")
-    assert calls(tmp_path).count("run-instances") == 3
+    assert calls(tmp_path).count("run-instances") == 5
 
 
 def test_up_waits_for_the_last_machine_to_be_deleted(ec2, tmp_path):
     result = ec2("up", "qwen3.8-27b", FAIL="run-instances", ERROR="VcpuLimitExceeded")
     assert result.stdout.count("Waiting for AWS to finish deleting") == 1
     assert calls(tmp_path).count("run-instances") == 21
+    assert "allowance is too small" in result.stderr
+
+
+def test_a_machine_that_started_despite_an_error_is_deleted(ec2, tmp_path):
+    aws = (tmp_path / "aws").read_text()
+    aws = aws.replace(
+        "  run-instances) ", "  run-instances) echo 'i-0def g6.xlarge x' >$STATE/late; exit 1; "
+    )
+    # AWS takes a moment to list it: until it's asked for the third time.
+    asked = '"$(tail -3 $STATE/calls | grep -c describe-instances)"'
+    late = f"if [ -f $STATE/late ] && [ {asked} = 3 ]; then mv $STATE/late $STATE/machine; fi"
+    (tmp_path / "aws").write_text(aws.replace('case "$2" in\n', f'{late}\ncase "$2" in\n', 1))
+    assert ec2("up", "qwen3.8-27b").returncode == 1
+    assert "ec2 terminate-instances" in calls(tmp_path)
+    assert not (tmp_path / "machine").exists()
+
+
+def test_connecting_gives_a_machine_without_a_deadline_one(ec2, tmp_path):
+    running(tmp_path)
+    assert "has no deadline, so it gets one" in ec2("connect").stdout
+    assert hours_left(tmp_path) == pytest.approx(4, abs=0.05)
+
+
+def test_status_shows_the_machine_that_saves_models(ec2, tmp_path):
+    (tmp_path / "saver").write_text("i-0fed\n")
+    status = ec2("status").stdout
+    assert "i-0fed is saving copies of models" in status and "No GPU machine is running" in status
 
 
 def test_only_one_machine_at_a_time(ec2, tmp_path):
@@ -96,7 +128,7 @@ def test_only_one_machine_at_a_time(ec2, tmp_path):
 def test_extend_adds_to_the_deadline(ec2, tmp_path):
     running(tmp_path)
     ec2("extend", "2")
-    assert "at most $2.40 more" in ec2("extend", "3").stdout
+    assert "at most about $2.40 more" in ec2("extend", "3").stdout
     assert hours_left(tmp_path) == pytest.approx(5, abs=0.05)
     assert "more than 12 hours" in ec2("extend", "8").stderr
     assert hours_left(tmp_path) == pytest.approx(5, abs=0.05)
@@ -310,6 +342,14 @@ def test_down_deletes_the_machine_and_its_timer(ec2, tmp_path):
     assert ec2("down").returncode == 0
     assert not (tmp_path / "machine").exists()
     assert not list((tmp_path / "timers").iterdir())
+
+
+def test_the_second_of_two_machines_isnt_taken_for_deleted():
+    pair = [Machine(name, "g6.xlarge", "x", "") for name in ("i-0abc", "i-0def")]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("connect.ec2._find_machines", lambda: pair)
+        assert ec2_module._is_running(pair[1])
+        assert not ec2_module._is_running(pair[1]._replace(id="i-0fff"))
 
 
 def test_two_machines_are_both_shown_and_deleted(ec2, tmp_path):

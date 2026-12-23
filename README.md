@@ -46,7 +46,7 @@ once. Then, from your project's folder:
 ai ec2 up qwen3.8-27b -- opencode
 ```
 
-Wait about 10 minutes and OpenCode opens. **It costs money until the machine is deleted**, so when
+Wait 10 to 20 minutes and OpenCode opens. **It costs money until the machine is deleted**, so when
 you're done:
 
 ```bash
@@ -232,7 +232,7 @@ ai ec2 up qwen3.8-27b -- opencode
 | `qwen-image-edit` (changes pictures) | `g6e.2xlarge`, 48 GB GPU, 64 GB memory | $2.24 an hour |
 | `z-image-turbo` (pictures) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 
-It takes about 10 minutes to be ready. Closing OpenCode leaves the machine running:
+It takes 10 to 20 minutes to be ready. Closing OpenCode leaves the machine running:
 
 ```bash
 ai ec2 connect -- opencode     # carry on
@@ -247,7 +247,8 @@ It can't be forgotten about. Whichever comes first deletes it:
 
 - **The deadline** is a timer in AWS, so it works even if the machine is broken or your computer is
   off. If the timer can't be set, `up` deletes the machine straight away.
-- **30 minutes without use**, checked by the machine itself.
+- **30 minutes without use**, checked by the machine itself, from when the model is ready. While it's
+  still loading, it's 30 minutes without anything happening, or 90 altogether. `ai` says if it seems stuck.
 
 It has no open ports. The connection is an AWS Session Manager tunnel, which needs an AWS session
 and [its plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).

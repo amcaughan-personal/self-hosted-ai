@@ -1,26 +1,9 @@
 # shellcheck shell=bash disable=SC2154
 # What a rented GPU machine runs when it first starts, as root. `ai ec2` sends it, after setting
-# $model and $bucket and saving vllm.sh and serving.sh (from `ai serving`) in /opt. Its output is in
-# /var/log/cloud-init-output.log.
+# $model and $bucket and saving the scripts it uses (serving.sh is from `ai serving`) in /opt. Its output
+# is in /var/log/cloud-init-output.log.
 
-# First, so that it runs whatever goes wrong below: delete the machine once the model has done no
-# work for 30 minutes, or never came up. Shutting down deletes it (see the launch template).
-cat >/opt/stop-when-idle.sh <<'IDLE'
-#!/bin/bash
-last=none
-while sleep 60; do
-  # Tokens for a model that writes, finished requests for one that makes pictures.
-  metrics=$(curl -s --max-time 10 http://localhost:8000/metrics)
-  work=$(grep -E '^vllm(:(prompt|generation)_tokens|_omni:requests_success)_total' <<<"$metrics")
-  # Or it's in the middle of something: a video can take longer than 30 minutes.
-  if [ "$work" != "$last" ] || grep -qE '^vllm(_omni)?:num_requests_running.*} [1-9]' <<<"$metrics"; then
-    last=$work
-    SECONDS=0
-  elif [ "$SECONDS" -ge 1800 ]; then
-    shutdown -h now
-  fi
-done
-IDLE
+# First, so that it runs whatever goes wrong below.
 systemd-run --unit=stop-when-idle bash /opt/stop-when-idle.sh
 
 # Use the machine's own drive, which comes free with it, as extra memory. A model that's bigger than the
@@ -46,3 +29,4 @@ fi
 echo "stage: downloading the server$([ -n "${MODEL_DIR:-}" ] || echo " and the model"), then loading the model"
 export SERVING=/opt/serving.sh
 if bash /opt/vllm.sh up "$model"; then echo "stage: model ready"; else echo "stage: FAILED to start the model"; fi
+touch /opt/started # or failed to

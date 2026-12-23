@@ -10,6 +10,7 @@ arg() { while [ $# -gt 1 ]; do [ "$1" = "$name" ] && echo "$2"; shift; done; }
 if [ "$2" = "${FAIL:-}" ]; then echo "${ERROR:-AccessDenied}" >&2; exit 1; fi
 case "$2" in
   describe-instances) # it was started half an hour ago
+    case "$*" in *model-saver*) cat "$STATE/saver" 2>/dev/null; exit 0 ;; esac
     # missed: AWS leaves it out of the list once, after the tunnel has closed
     if [ -f "$STATE/missed" ] && grep -q start-session "$STATE/calls"; then rm "$STATE/missed"; exit 0; fi
     if [ -f "$STATE/machine" ]; then sed "s/$/ $(date -Iseconds -d '-30 min')/" "$STATE/machine"; fi ;;
