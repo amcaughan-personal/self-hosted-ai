@@ -22,8 +22,8 @@ backends:
 #   ids      what each backend that has it calls it. The first is used when --on isn't given. One with
 #            `serve` is also on ec2, and on local if this computer has a big enough GPU
 #   context  the most tokens it can take per request
-#   makes    images or speech, if it doesn't write text
-#   settings what to send with every request for an image or speech
+#   makes    images, speech or video, if it doesn't write text
+#   settings what to send with every request for one of those
 #   voice    for speech: how to put a description of the voice in the text, if that's how it's told
 # and for one we can run on a GPU of our own:
 #   source   where it comes from, at an exact version: a Hugging Face model@commit
@@ -69,6 +69,20 @@ models:
     source: openbmb/VoxCPM2@7936080b41163874f38610f46f438e2c0757f9fd
     serve:
       gpu_memory: 24
+  # Makes videos, without sound: ai video
+  wan2.2-5b:
+    makes: video
+    settings: # what its makers recommend
+      size: 1280x704 # or 704x1280
+      seconds: 5 # the longest it's made for
+      fps: 24
+      num_inference_steps: 50
+      guidance_scale: 5.0
+      flow_shift: 5.0
+      negative_prompt: blurry, low quality, static, distorted, artifacts, watermark, text
+    source: Wan-AI/Wan2.2-TI2V-5B-Diffusers@b8fff7315c768468a5333511427288870b2e9635
+    serve:
+      gpu_memory: 48 # a clip takes about 30
   # Large open models, for real coding work: too big to run at home, but any host can serve them.
   kimi-k3.1:
     context: 128000

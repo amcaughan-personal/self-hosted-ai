@@ -13,7 +13,7 @@ from typing import Any, NoReturn
 
 import yaml
 
-from connect import ec2, image, local, speech
+from connect import ec2, image, local, speech, video
 from connect.agents import launch
 from connect.catalog import Connection, load_catalog, makes, places, resolve, served
 from connect.drill import connections, drill, find_tasks
@@ -30,6 +30,7 @@ Usage:
   ai models        list the models, and the backends each is on
   ai image <what>  make a picture
   ai speech <text> read something aloud
+  ai video <what>  make a short video
   ai ec2           run one of our own models on a rented GPU machine: `ai ec2 help`
   ai local         run a model on this computer: `ai local help`
   ai drill         run the same checked tasks on every model and backend, and compare
@@ -68,6 +69,12 @@ Speech:
     --file <path>          read a text file instead
     --out, --set, --count, --seed    as for images
 
+Video:
+  ai video "a red fox running through snow" [--model <name>] [--on <backend>]
+    --from <picture>       begin with a picture, such as one from `ai image`
+    --size <w>x<h>, --seconds <n>    default: the model's own, in models.yaml
+    --out, --set, --count, --seed    as for images
+
 The drill:
   ai drill [task...] [--model <name>] [--on <backend>]    default: every task, everywhere
     --agent opencode      drill OpenCode instead of run-task
@@ -91,7 +98,7 @@ Models and backends are defined in {path},
 plus your own in ~/.config/ai/config.yaml. Set MODELS_FILE to use one other file instead.
 
 Your settings, also in ~/.config/ai/config.yaml:
-  output: <folder>     where pictures and speech are saved
+  output: <folder>     where pictures, speech and videos are saved
 """
 
 
@@ -125,8 +132,8 @@ def main() -> None:
         return
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
-    if command[0] in ("image", "speech"):
-        make = _image if command[0] == "image" else _speech
+    makers = {"image": _image, "speech": _speech, "video": _video}
+    if make := makers.get(command[0]):
         try:
             sys.exit(make(catalog, args.model, args.on, command[1:], output))
         except (ValueError, RuntimeError, OSError) as error:
@@ -212,8 +219,32 @@ def _speech(
     return 0
 
 
+def _video(
+    catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
+) -> int:
+    parser = _file_parser("video")
+    parser.add_argument("prompt")
+    parser.add_argument("--from", type=Path, dest="start")
+    parser.add_argument("--size")
+    parser.add_argument("--seconds", type=int)
+    args = parser.parse_args(arguments)
+    if args.start and not args.start.is_file():  # before renting a machine for it
+        raise ValueError(f"no picture at {args.start}")
+    connection = _maker(catalog, "video", model, backend, ["video", *arguments], args.set)
+    asked = {"size": args.size, "seconds": args.seconds}
+    settings = connection.settings | {name: value for name, value in asked.items() if value}
+    connection = replace(connection, settings=settings)
+    folder = args.out or output / connection.model
+    what = "a video" if args.count == 1 else f"{args.count} videos"
+    how = ", ".join(f"{settings[n]}{unit}" for n, unit in (("seconds", " s"), ("size", "")) if n in settings)
+    print(f"Making {what} with {connection.model} on {connection.backend}, {how}...", file=sys.stderr)
+    print("  Each can take several minutes.", file=sys.stderr)
+    _show(video.make(connection, args.prompt, folder, args.start, args.count, args.seed), folder)
+    return 0
+
+
 def _file_parser(command: str) -> argparse.ArgumentParser:
-    """The options that `ai image` and `ai speech` share."""
+    """The options that `ai image`, `ai speech` and `ai video` share."""
     parser = argparse.ArgumentParser(
         prog=f"ai {command}", usage=f'ai {command} "<what>" [options] (see `ai help`)'
     )
@@ -310,7 +341,9 @@ def _models(catalog: dict[str, Any]) -> str:
         if "serve" in model:
             found["ec2"] = f" ({ec2.price(name, model['serve'])})"
         line = f"  {name:{width}} {', '.join(place + cost for place, cost in found.items())}"
-        made = {"images": "  makes pictures", "speech": "  speaks"}.get(makes(catalog, name), "")
+        made = {"images": "  makes pictures", "speech": "  speaks", "video": "  makes videos"}.get(
+            makes(catalog, name), ""
+        )
         lines.append(line + made)
     return "\n".join(lines)
 

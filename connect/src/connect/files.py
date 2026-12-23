@@ -1,10 +1,12 @@
-"""What `ai image` and `ai speech` share: asking a server for a file, and saving it."""
+"""What `ai image`, `ai speech` and `ai video` share: asking a server for a file, and saving it."""
 
 import json
+import mimetypes
 import random
 import re
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -12,12 +14,20 @@ from typing import Any
 from connect.catalog import Connection
 
 
-def ask(connection: Connection, path: str, body: dict[str, Any]) -> bytes:
-    request = urllib.request.Request(
-        f"{connection.base_url}{path}",
-        json.dumps(body).encode(),
-        {"Content-Type": "application/json", "Authorization": f"Bearer {connection.api_key}"},
-    )
+def ask(
+    connection: Connection,
+    path: str,
+    body: dict[str, Any] | None = None,
+    form: bool = False,
+    method: str | None = None,
+) -> bytes:
+    """Send a body as JSON or as a form, which can hold files, or just get what's there."""
+    headers, data = {"Authorization": f"Bearer {connection.api_key}"}, None
+    if form and body:
+        headers["Content-Type"], data = _form(body)
+    elif body:
+        headers["Content-Type"], data = "application/json", json.dumps(body).encode()
+    request = urllib.request.Request(f"{connection.base_url}{path}", data, headers, method=method)
     try:
         with urllib.request.urlopen(request, timeout=600) as response:
             return response.read()
@@ -25,6 +35,21 @@ def ask(connection: Connection, path: str, body: dict[str, Any]) -> bytes:
         raise RuntimeError(f"{connection.backend} refused: {error.read().decode()[:500]}") from None
     except OSError as error:  # including a tunnel to a machine whose model is still loading
         raise RuntimeError(f"nothing answers at {connection.base_url} yet ({error})") from None
+
+
+def _form(fields: dict[str, Any]) -> tuple[str, bytes]:
+    boundary = uuid.uuid4().hex
+    parts = b""
+    for name, value in fields.items():
+        parts += f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"'.encode()
+        if isinstance(value, Path):
+            kind = mimetypes.guess_type(value.name)[0] or "application/octet-stream"
+            parts += f'; filename="upload{value.suffix}"\r\nContent-Type: {kind}'.encode()
+            content = value.read_bytes()
+        else:
+            content = (value if isinstance(value, str) else json.dumps(value)).encode()
+        parts += b"\r\n\r\n" + content + b"\r\n"
+    return f"multipart/form-data; boundary={boundary}", parts + f"--{boundary}--\r\n".encode()
 
 
 def seeds(first: int | None, count: int) -> Iterator[int]:

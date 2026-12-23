@@ -107,6 +107,18 @@ It offers to rent a machine if one isn't running. `--voice` describes a voice, a
 different one each time. When you like one, keep using it by giving its file to `--like`. The files
 go in `~/ai-output` and hold what made them, as with pictures.
 
+### Make videos
+
+```bash
+ai video "a red fox running through deep snow, seen from the side"
+ai video "the fox looks up and trots away" --from ~/ai-output/z-image-turbo/a-red-fox-in-snow-7.png
+ai video "a lighthouse in a storm" --size 704x1280 --seconds 3
+```
+
+They're up to 5 seconds long, without sound, and each takes a few minutes. A shorter or smaller one is
+quicker, so it's a cheap way to try an idea. Say what moves, and how the camera moves, not only what's
+there.
+
 ### If something goes wrong
 
 | What you see | What to do |
@@ -139,7 +151,7 @@ Each part knows only the contract with the next, so any of them can be replaced:
 - **`servers/<model>/Dockerfile`** is the server for a model we run ourselves: its version, options, and
   anything else it needs. The machine that runs the model builds it.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
-  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures and speech, it's
+  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, speech and video, it's
   OpenAI's APIs for those.)
   There is no gateway in between to run or secure.
 - **What builds up over time is plain files in git:** tasks here; skills in
@@ -178,6 +190,7 @@ ai ec2 up qwen3.8-27b -- opencode
 | `voxcpm2` (speech) | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
 | `qwen3.8-27b` | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 | `qwen4-35b` | `g6e.2xlarge`, 48 GB GPU | $2.24 an hour |
+| `wan2.2-5b` (videos) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 | `z-image-turbo` (pictures) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 
 It takes about 10 minutes to be ready. Closing OpenCode leaves the machine running:
@@ -255,7 +268,7 @@ it on Bedrock yet.
    in the folder can be copied in.
 
 Then start it once for real: `ai ec2 up <model>`, then `ai drill --model <model> --on ec2`, or
-`ai image` or `ai speech` if it makes those. The tests here can't tell whether a model starts.
+`ai image`, `ai speech` or `ai video` if it makes those. The tests here can't tell whether a model starts.
 
 If you change the machine itself (`infra/terragrunt/modules/gpu-machine`), also ask AWS whether it
 would accept it, which is free: `aws ec2 run-instances --dry-run` with the launch template and a
