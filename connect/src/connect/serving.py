@@ -1,4 +1,4 @@
-"""How to run a model on a GPU of our own: its Dockerfile, and what models.yaml says about it. The
+"""How to run a model on a GPU of our own: its Dockerfile, and what its model.yaml says. The
 scripts in servers/ read it as Bash, from `ai serving <model>` and `ai saved`."""
 
 import base64
@@ -7,6 +7,8 @@ import shlex
 import tarfile
 from typing import Any
 
+NOT_SENT = (".gitignore", "model.yaml", "prompt.md")  # they aren't for the server, and space is short
+
 
 def serving(catalog: dict[str, Any], name: str) -> str:
     """As Bash variables: the model's `source`, the `options` to add to its server's command, and
@@ -14,8 +16,8 @@ def serving(catalog: dict[str, Any], name: str) -> str:
     entry = catalog["models"].get(name)
     if not entry or "serve" not in entry:
         own = ", ".join(n for n, model in catalog["models"].items() if "serve" in model)
-        raise ValueError(f"models.yaml doesn't say how to serve {name!r} (it does for: {own})")
-    folder = entry["server"]
+        raise ValueError(f"nothing says how to serve {name!r} (it does for: {own})")
+    folder = entry["folder"]
     if not (folder / "Dockerfile").is_file():
         raise ValueError(f"{name} needs a server: write {folder / 'Dockerfile'}")
     names = dict.fromkeys([name, entry.get("ids", {}).get("local", name)])  # `local` may use another
@@ -24,7 +26,9 @@ def serving(catalog: dict[str, Any], name: str) -> str:
         options += ["--max-model-len", str(entry["context"]), "--enable-auto-tool-choice"]
     packed = io.BytesIO()
     with tarfile.open(fileobj=packed, mode="w:gz") as tar:
-        tar.add(folder, arcname=".")
+        for file in sorted(folder.iterdir()):
+            if file.name not in NOT_SENT:
+                tar.add(file, arcname=file.name)
     return "\n".join(
         [
             f"source={shlex.quote(entry['source'])}",

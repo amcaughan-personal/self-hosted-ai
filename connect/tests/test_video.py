@@ -5,6 +5,7 @@ import struct
 from email import message_from_bytes
 
 import pytest
+from folders import write
 from PIL import Image
 
 from connect import __main__ as cli
@@ -172,10 +173,9 @@ def says(text):
 
 
 def with_rules(folder):
-    (folder / "prompts").mkdir(exist_ok=True)
-    (folder / "prompts/planner.md").write_text("the rules")
-    (folder / "models.yaml").write_text(json.dumps(PLANNED))
-    return load_catalog(folder / "models.yaml")
+    write(folder, PLANNED)
+    (folder / "models/planner/prompt.md").write_text("the rules")
+    return load_catalog(folder)
 
 
 @pytest.mark.parametrize("inner", [json.dumps({"events": [1]}), {"events": [1]}])

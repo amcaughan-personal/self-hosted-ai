@@ -1,0 +1,40 @@
+# Models
+
+Each model has a folder here, named after it:
+
+| File | What it's for |
+|---|---|
+| `model.yaml` | everything about the model (below) |
+| `Dockerfile` | the server that runs it, with its options, if we can run it on a GPU of our own |
+| `prompt.md` | how to write its prompts, if it has a `writer` |
+
+Other files are for the Dockerfile to copy in.
+
+**To keep one to yourself**, so that it never reaches git, hide its whole folder, name included:
+
+```bash
+echo '*' > models/<name>/.gitignore
+```
+
+Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
+
+## `model.yaml`
+
+- `about`: a few words to choose it by.
+- `makes`: `images`, `speech` or `video`, if it doesn't write text.
+- `default`: `true` for the one to use when `--model` isn't given. One for each thing that models make.
+- `ids`: what each backend that has it calls it. The first is used when `--on` isn't given. A model with
+  `serve` is also on `ec2`, and on `local` if this computer has a big enough GPU.
+- `context`: the most tokens it can take per request.
+- `settings`: what to send with every request, for one that doesn't write text.
+- `from_picture`: for images and video, `true` if it can start from a picture, or `only` if it has to.
+- `voice`: for speech, how to put a description of the voice in the text, if that's how it's told.
+- `writer`: for video, a text model that writes the prompt, for one that doesn't take plain sentences.
+
+For one that we can run on a GPU of our own:
+
+- `source`: where it comes from, at an exact version: a Hugging Face `model@commit`.
+- `serve`: the GPU memory and ordinary memory it needs, in GB.
+- `saved`: keep our own copy, for a model that might be withdrawn (`servers/models.sh save <model>`).
+  `ready`, or `frozen`, which is far cheaper but takes 12 to 48 hours to read and is billed for at least
+  180 days. Without this, it's downloaded from its source each time.

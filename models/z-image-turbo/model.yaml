@@ -1,0 +1,9 @@
+# Makes pictures: ai image
+about: quick; can redraw a picture in another style
+makes: images
+default: true
+from_picture: true
+settings: {num_inference_steps: 9, guidance_scale: 0} # what its makers recommend
+source: Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6
+serve:
+  gpu_memory: 48 # 24 is only enough for pictures up to 1024x1024

@@ -1,0 +1,9 @@
+# For testing, not real work: small enough to run at home, and on every backend.
+about: "small and weak: for testing"
+context: 128000
+ids:
+  bedrock: openai.gpt-oss-20b-1:0
+  local: gpt-oss:20b
+source: openai/gpt-oss-20b@6cee5e81ee83917806bbde320786a8fb61efebee
+serve:
+  gpu_memory: 24

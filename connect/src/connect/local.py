@@ -28,7 +28,7 @@ Example:
   ai local up gpt-oss-20b -- opencode
 
 With an NVIDIA GPU that's big enough, it runs the model as it is. Otherwise, it uses a compressed
-copy that needs no GPU, if models.yaml names one: slower, and only for small models. Needs Docker.
+copy that needs no GPU, if its model.yaml names one: slower, and only for small models. Needs Docker.
 """
 
 
@@ -81,7 +81,7 @@ def offer(catalog: dict[str, Any], model: str, command: list[str]) -> int:
 def _up(catalog: dict[str, Any], model: str) -> None:
     entry = catalog["models"].get(model)
     if not entry:
-        raise ValueError(f"no model {model!r} in models.yaml")
+        raise ValueError(f"no model {model!r}")
     needs = entry.get("serve", {}).get("gpu_memory")
     small = entry.get("ids", {}).get("local")
     if needs and own_gpu() >= needs:

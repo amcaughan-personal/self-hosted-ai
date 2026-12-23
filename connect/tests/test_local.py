@@ -5,7 +5,7 @@ import shutil
 import subprocess
 
 import pytest
-import yaml
+from folders import write
 
 AI = shutil.which("ai")
 FAKES = {
@@ -32,15 +32,14 @@ def up(tmp_path):
     for name, content in FAKES.items():
         (tmp_path / name).write_text(content)
         (tmp_path / name).chmod(0o755)
-    (tmp_path / "models.yaml").write_text(yaml.safe_dump(CATALOG))
+    write(tmp_path, CATALOG)
     for name in ("both", "big"):
-        (tmp_path / "servers" / name).mkdir(parents=True)
-        (tmp_path / "servers" / name / "Dockerfile").touch()
+        (tmp_path / "models" / name / "Dockerfile").touch()
 
     def run(model, gpu=""):
         env = os.environ | {
             "PATH": f"{tmp_path}:{os.environ['PATH']}",
-            "MODELS_FILE": str(tmp_path / "models.yaml"),
+            "AI_CONFIG": str(tmp_path),
             "STATE": str(tmp_path),
             "GPU": gpu,
         }

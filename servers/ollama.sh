@@ -9,7 +9,7 @@ set -euo pipefail
 
 image=ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
 name=self-hosted-ai-ollama
-context=32768 # tokens per request; models.yaml says the same. More needs more memory.
+context=32768 # tokens per request; config.yaml says the same. More needs more memory.
 
 case "${1:-}" in
   up)

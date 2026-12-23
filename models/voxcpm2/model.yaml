@@ -1,0 +1,8 @@
+# Speaks: ai speech
+about: many languages, and can copy a voice
+makes: speech
+default: true
+voice: "({voice}){text}" # how it's told what the voice should be like
+source: openbmb/VoxCPM2@7936080b41163874f38610f46f438e2c0757f9fd
+serve:
+  gpu_memory: 24

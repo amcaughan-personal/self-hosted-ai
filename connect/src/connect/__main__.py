@@ -74,9 +74,9 @@ Speech:
 Video:
   ai video "a red fox running through snow" [--model <name>] [--on <backend>]
     --from <picture>       begin with a picture, such as one from `ai image`
-    --size <w>x<h>        default: the picture's shape, or the model's own size in models.yaml
+    --size <w>x<h>        default: the picture's shape, or the model's own size
     --seconds <n>         default: the model's own
-    --plan <prompt>       for a model with a `writer` in models.yaml: use this, not one it writes
+    --plan <prompt>       for a model with a `writer`: use this, not one it writes
     --out, --set, --count, --seed    as for images
 
 The drill:
@@ -98,8 +98,9 @@ If it doesn't work:
   can't connect to the local backend         start one: ai local up <model>
   can't connect to the ec2 backend           rent a machine: ai ec2 up <model> (from $0.80 an hour)
 
-Models and backends are defined in {path},
-plus your own in ~/.config/ai/config.yaml. Set MODELS_FILE to use one other file instead.
+Each model has a folder in {path}/models, whose README explains it.
+Backends are in config.yaml beside it, plus your own in ~/.config/ai/config.yaml.
+Set AI_CONFIG to use another folder with those two instead.
 
 Your settings, also in ~/.config/ai/config.yaml:
   output: <folder>     where pictures, speech and videos are saved
@@ -107,9 +108,9 @@ Your settings, also in ~/.config/ai/config.yaml:
 
 
 def main() -> None:
-    path, own = REPO / "models.yaml", Path.home() / ".config/ai/config.yaml"
-    if "MODELS_FILE" in os.environ:
-        path, own = Path(os.environ["MODELS_FILE"]), None
+    path, own = REPO, Path.home() / ".config/ai/config.yaml"
+    if "AI_CONFIG" in os.environ:
+        path, own = Path(os.environ["AI_CONFIG"]), None
     catalog = load_catalog(path, own)
     output = Path(catalog.get("output", "~/ai-output")).expanduser()
     if sys.argv[1:] in (["menu"], ["--menu"]):
@@ -265,7 +266,7 @@ def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, s
     """The prompt that this video model needs, written by the text model it names."""
     entry = catalog["models"][model]
     connection = resolve(catalog, entry["writer"])
-    rules = entry["rules"].read_text()
+    rules = (entry["folder"] / "prompt.md").read_text()
     print(f"Planning the scene with {connection.model} on {connection.backend}...", file=sys.stderr)
     return writer.write(connection, rules, idea, seconds or entry["settings"]["seconds"], start)
 
@@ -307,7 +308,7 @@ def _maker(
     command: list[str],
     changes: list[str],
 ) -> Connection:
-    """A model that makes this kind of thing (default: the first in models.yaml), running."""
+    """A model that makes this kind of thing (default: the one marked as that), running."""
     model = model or _first(catalog, kind)
     if makes(catalog, model) != kind:
         raise ValueError(f"{model} doesn't make {kind}")
@@ -334,7 +335,7 @@ def _show(made: Iterator[Path], folder: Path, about: Callable[[Path], str] = lam
 
 
 def _settings(changes: list[str]) -> dict[str, Any]:
-    """What --set asks for. Values are read as in models.yaml, so 4 is a number."""
+    """What --set asks for. Values are read as in model.yaml, so 4 is a number."""
     settings = {}
     for change in changes:
         name, equals, value = change.partition("=")
@@ -392,7 +393,8 @@ def _models(catalog: dict[str, Any]) -> str:
         made = {"images": "  makes pictures", "speech": "  speaks", "video": "  makes videos"}.get(
             makes(catalog, name), ""
         )
-        lines.append(line + made)
+        about = f": {model['about']}" if "about" in model else ""
+        lines.append((line + (made + about if made else about.replace(": ", "  ", 1))).rstrip())
     return "\n".join(lines)
 
 

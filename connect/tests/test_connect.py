@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from folders import write
 
 from connect.agents import launch, launch_task
 from connect.catalog import load_catalog, places, resolve
@@ -71,9 +72,7 @@ def test_opencode_may_use_only_the_chosen_backend():
 
 
 def ai(tmp_path, *args):
-    catalog = tmp_path / "models.yaml"
-    catalog.write_text(json.dumps(CATALOG))
-    env = os.environ | {"MODELS_FILE": str(catalog)}
+    env = os.environ | {"AI_CONFIG": str(write(tmp_path, CATALOG))}
     return subprocess.run([sys.executable, "-m", "connect", *args], env=env, capture_output=True, text=True)
 
 
@@ -86,7 +85,7 @@ def test_any_command_gets_the_connection_and_its_own_arguments(tmp_path):
 
 
 def test_command_line_mistakes_fail_cleanly(tmp_path):
-    assert ai(tmp_path, "models").stdout.split()[:3] == ["small", "hosted,", "home"]
+    assert ai(tmp_path, "models").stdout.split() == ["big", "aws", "small", "hosted,", "home"]
     assert "which model? Add --model" in ai(tmp_path, "opencode").stderr
     missing = ai(tmp_path, "no-such-agent", "--model", "small")
     assert (missing.returncode, missing.stderr) == (
@@ -96,20 +95,32 @@ def test_command_line_mistakes_fail_cleanly(tmp_path):
 
 
 def test_your_own_file_adds_to_the_shared_one(tmp_path):
-    shared, own = tmp_path / "models.yaml", tmp_path / "own.yaml"
-    shared.write_text(json.dumps(CATALOG))
-    assert load_catalog(shared, own) == CATALOG
-    own.write_text("models: {mine: {ids: {home: mine-1}}}")
+    shared, own = write(tmp_path, CATALOG), tmp_path / "own.yaml"
+    assert load_catalog(shared, own)["backends"] == CATALOG["backends"]
+    own.write_text("{output: ~/pics, backends: {mine: {base_url: http://mine}}}")
     catalog = load_catalog(shared, own)
-    assert list(catalog["models"]) == [*CATALOG["models"], "mine"]
-    assert catalog["backends"] == CATALOG["backends"]
-    assert resolve(catalog, "mine").model_id == "mine-1"
+    assert catalog["output"] == "~/pics"
+    assert catalog["backends"] == CATALOG["backends"] | {"mine": {"base_url": "http://mine"}}
+
+
+def test_each_folder_with_a_model_yaml_is_a_model_and_defaults_come_first(tmp_path):
+    models = {"a": {"about": "x"}, "b": {}, "z": {"default": True}}
+    (write(tmp_path, {"models": models}) / "models/not-one").mkdir()
+    found = load_catalog(tmp_path)["models"]
+    assert list(found) == ["z", "a", "b"]
+    assert found["a"] == {"about": "x", "folder": tmp_path / "models/a"}
+
+
+def test_the_repo_has_one_default_for_each_thing_that_models_make():
+    models = load_catalog(REPO)["models"].values()
+    kinds = {model["makes"] for model in models if "makes" in model}
+    assert sorted(model["makes"] for model in models if model.get("default")) == sorted(kinds)
 
 
 def test_your_settings_say_where_pictures_go(tmp_path):
     def saves_in():
         command = [sys.executable, "-m", "connect", "help"]
-        env = {k: v for k, v in os.environ.items() if k != "MODELS_FILE"} | {"HOME": str(tmp_path)}
+        env = {k: v for k, v in os.environ.items() if k != "AI_CONFIG"} | {"HOME": str(tmp_path)}
         text = subprocess.run(command, env=env, capture_output=True, text=True).stdout
         return re.search(r"where to save it \(default: (.*)/<model>\)", text)[1]
 
@@ -132,7 +143,7 @@ def test_help_lists_what_there_is_and_agents_keep_their_own(tmp_path):
 def test_every_model_in_the_repo_resolves_on_every_backend(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIAEXAMPLE")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "example")
-    catalog = load_catalog(REPO / "models.yaml")
+    catalog = load_catalog(REPO)
     for backend in catalog["backends"].values():
         if variable := backend.get("key", {}).get("env"):
             monkeypatch.setenv(variable, "example")
