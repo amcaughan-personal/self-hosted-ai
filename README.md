@@ -271,7 +271,8 @@ servers/models.sh save qwen4-35b     # copy one in, with a small rented machine
 servers/models.sh list               # what's saved
 ```
 
-Each file is kept only if it matches its publisher's checksum. Models too big to run here can be
+A rented machine uses a copy only if it's of the version in `model.yaml`. Each file is kept only if it
+matches its publisher's checksum. Models too big to run here can be
 `frozen` (S3 Glacier Deep Archive): about $1 a month per 1,000 GB, but reading one takes 12 to 48
 hours and costs extra, and it's billed for at least 180 days even if deleted sooner.
 

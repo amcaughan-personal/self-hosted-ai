@@ -64,9 +64,17 @@ delete_unprotected() {
     echo "models.sh: COULDN'T DELETE $machine: delete it in the AWS console" >&2
 }
 
+# The version of a saved model that's in the bucket, or nothing if there's no complete copy.
+version_of() { # <name>
+  aws s3 cp "s3://$bucket/$1/SAVED.json" - 2>/dev/null | sed -n 's/^ "source": "\(.*\)",$/\1/p' || true
+}
+
 save() { # <name>...
-  local model commands="" tags output
+  local model commands="" tags output old
   for model in "$@"; do
+    old=$(version_of "$model")
+    [ -z "$old" ] || grep -qF " $old" <<<"$(grep "^$model " <<<"$wanted")" ||
+      fail "another version of $model is saved ($old). To replace it, first: aws s3 rm --recursive s3://$bucket/$model/"
     commands+="$(save_command "$model")"$'\n'
   done
   machine=$(find_machine)
@@ -89,11 +97,13 @@ save() { # <name>...
 }
 
 list() {
-  local model storage saved
-  while read -r model storage _; do
-    # shellcheck disable=SC2016 # the backquotes are part of AWS's query language
-    saved=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "$model/SAVED.json" --query 'length(Contents || `[]`)')
-    [ "$saved" = 1 ] && saved=saved || saved="not saved, or not finished"
+  local model storage source saved
+  while read -r model storage source; do
+    case "$(version_of "$model")" in
+      "$source") saved=saved ;;
+      "") saved="not saved, or not finished" ;;
+      *) saved="another version is saved, so this one isn't used" ;;
+    esac
     printf '%-22s %-8s %s\n' "$model" "$storage" "$saved"
   done <<<"$wanted"
   machine=$(find_machine)
