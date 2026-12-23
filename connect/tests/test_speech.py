@@ -13,9 +13,13 @@ from connect.where import resolve
 CATALOG = {
     "backends": {"ec2": {"base_url": "http://localhost:1/v1"}},
     "models": {
-        "writer": {"ids": {"ec2": "w"}},
-        "talker": {"makes": "speech", "voice": "({voice}){text}", "ids": {"ec2": "talker-v1"}},
-        "other": {"makes": "speech", "ids": {"ec2": "o"}},
+        "writer": {"hosted": {"ec2": {"id": "w"}}},
+        "talker": {
+            "makes": "speech",
+            "prompt": {"voice": "({voice}){text}"},
+            "hosted": {"ec2": {"id": "talker-v1"}},
+        },
+        "other": {"makes": "speech", "hosted": {"ec2": {"id": "o"}}},
     },
 }
 

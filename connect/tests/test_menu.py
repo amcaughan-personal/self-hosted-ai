@@ -10,14 +10,14 @@ from connect.place import Up
 CATALOG = {
     "backends": {"cloud": {}, "home": {}},
     "models": {
-        "writer": {"ids": {"cloud": "w1", "home": "w2"}},
-        "painter": {"makes": "images", "ids": {"home": "p"}, "about": "quick"},
+        "writer": {"hosted": {"cloud": {"id": "w1"}, "home": {"id": "w2"}}},
+        "painter": {"makes": "images", "hosted": {"home": {"id": "p"}}, "about": "quick"},
         "sketcher": {
             "makes": "images",
             "does": {"new": "rough", "redraw": "in pencil"},
-            "ids": {"home": "s"},
+            "hosted": {"home": {"id": "s"}},
         },
-        "director": {"makes": "video", "ids": {"home": "d"}, "does": ["new", "animate"]},
+        "director": {"makes": "video", "hosted": {"home": {"id": "d"}}, "does": ["new", "animate"]},
     },
 }
 UP, DOWN, LEFT, ENTER, ESC = "\x1b[A", "\x1b[B", "\x1b[D", "\r", "\x1b"

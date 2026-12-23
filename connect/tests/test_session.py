@@ -17,7 +17,7 @@ CATALOG = {
             "choices": {"size": ["1x1", "2x2"], "steps": [4, 9]},
             "settings": {"size": "1x1"},
         },
-        "plain": {"makes": "images", "serve": {"gpu_memory": 48}},
+        "plain": {"makes": "images", "run": {"gpu_memory": 48}},
     }
 }
 

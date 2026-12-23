@@ -22,33 +22,57 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 
 ## `model.toml`
 
+The first lines are for choosing it. Then a section for each other thing, and only the ones it needs:
+
+| Section | What's in it |
+|---|---|
+| `[run]` | we run it: where it comes from, and what computer it needs |
+| `[hosted.<backend>]` | a company runs it: its name there, and its price |
+| `[prompt]` | how your words are put to it |
+| `[settings]` | what's sent with every request |
+| `[choices]` | the settings that the menu offers |
+
+It has `[run]`, `[hosted.<backend>]`, or both. It never names a place that rents machines, only what it needs, so a
+new place can run every model that fits.
+
+**For choosing it:**
+
 - `alias`: a shorter name, such as `wan-big`. It works wherever the full name does, and is what lists and the
-  menu show. Saved copies and output folders keep the full name.
+  menu show. Backups and output folders keep the full name.
 - `about`: a few words to choose it by.
 - `makes`: `images`, `speech`, `music`, `video` or `transcripts`, if it doesn't write text.
 - `default`: `true` for the one to use when `--model` isn't given. One for each thing that models make.
-- `ids`: what each backend that has it calls it. The first is used when `--on` isn't given. A model with
-  `serve` is also on `ec2`, and on `local` if this computer has a big enough GPU.
-- `price`: for a backend that charges by the token, dollars per million: `input`, `output`, and if it has them
-  `cache_read` and `cache_write`. Without it, `ai` can't say what something
-  cost, or limit it.
-- `limit`: with a `price`, the most dollars that one session may cost (default: 5). `--max-cost` changes it
-  for one session.
-- `context`: the most tokens it can take per request.
-- `settings`: what to send with every request, for one that doesn't write text. Those under the name
-  of something it `does` are only for that.
 - `does`: what it can do, if that's more than making something `new` from words. A list, or a few words
   about how it does each. For images: `new`, `change` a picture, `redraw` one in another style. For
-  speech: `new`, `copy-voice`. For music: `new`, or a `song` with your lyrics. For video: `new`, `animate` a picture. The menu is made from these.
-- `choices`: settings that the menu offers, with the values to pick from.
+  speech: `new`, `copy-voice`. For music: `new`, or a `song` with your lyrics. For video: `new`, `animate` a
+  picture. The menu is made from these.
+- `context`: for one that writes text, the most tokens it can take per request.
+
+**`[run]`**, if we can run it ourselves:
+
+- `source`: where it comes from, at an exact version: a Hugging Face `model@commit`.
+- `gpu_memory`: the memory its GPU needs, in GB. `0` if it needs no GPU: its `Dockerfile` is then its whole
+  server, and it runs only on this computer.
+- `memory`: the ordinary memory it needs, in GB, if that's a lot.
+- `ollama`: a smaller copy of it in [Ollama](https://ollama.com/library), for a computer without that GPU.
 - `loras`: `true` if `--lora` works with it. Its `Dockerfile` then has to add `servers/incoming.py`, which takes
   the files. Example: `z-image-turbo`.
+
+**`[hosted.<backend>]`**, for each backend in `config.toml` that has it. The first is used when `--on` isn't given:
+
+- `id`: what that backend calls it.
+- `price`: dollars per million tokens: `input`, `output`, and if it has them `cache_read` and `cache_write`.
+  Without it, `ai` can't say what something cost, or limit it.
+- `limit`: the most dollars that one session may cost (default: 5). `--max-cost` changes it for one session.
+
+**`[prompt]`**:
+
 - `voice`: for speech, how to put a description of the voice in the text, if that's how it's told.
 - `writer`: for video, a text model that turns your sentence into the prompt, for one that doesn't take
   plain sentences:
 
   ```toml
-  [writer]
+  [prompt.writer]
   model = "gpt-oss-20b"      # which text model. One that sees pictures, if this can start from one
   backend = "bedrock"        # where it runs
   rules = "prompt.md"        # what it's told: a file in this folder
@@ -56,9 +80,6 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
   answer = "refined_prompt"  # where the finished prompt is in the JSON that it answers with
   ```
 
-For one that we can run ourselves:
+**`[settings]`**: for one that doesn't write text. Those under the name of something it `does` are only for that.
 
-- `source`: where it comes from, at an exact version: a Hugging Face `model@commit`.
-- `serve`: the GPU memory (`gpu_memory`) and ordinary memory (`memory`) it needs, in GB. `server` is the script in
-  `servers/` that runs it: `gpu` if it isn't given, or `container` for a small one whose `Dockerfile` is its
-  whole server. That one runs only on this computer.
+**`[choices]`**: the values to pick from, for some of the settings.

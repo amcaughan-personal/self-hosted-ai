@@ -19,19 +19,19 @@ def serving(catalog: dict[str, Any], name: str) -> str:
     its server's command, `files`, the folder with its Dockerfile, and `build`, which changes when they
     do. All in one text, to send to a rented machine."""
     entry = catalog["models"].get(name)
-    if not entry or "serve" not in entry:
-        own = ", ".join(n for n, model in catalog["models"].items() if "serve" in model)
+    if not entry or "source" not in entry.get("run", {}):
+        own = ", ".join(n for n, model in catalog["models"].items() if "source" in model.get("run", {}))
         raise ValueError(f"nothing says how to serve {name!r} (it does for: {own})")
     folder = entry["folder"]
     if not (folder / "Dockerfile").is_file():
         raise ValueError(f"{name} needs a server: write {folder / 'Dockerfile'}")
-    names = dict.fromkeys([name, entry.get("ids", {}).get("local", name)])  # `local` may use another
-    options = ["--served-model-name", *names]
+    run = entry["run"]
+    options = ["--served-model-name", name]
     if "context" in entry:
         options += ["--max-model-len", str(entry["context"]), "--enable-auto-tool-choice"]
     packed, build = io.BytesIO(), hashlib.sha256()
-    if entry["serve"].get("server") == "container":  # this kind has the model in it
-        build.update(f"{name} {entry['source']}".encode())
+    if not run["gpu_memory"]:  # this kind has the model in it
+        build.update(f"{name} {run['source']}".encode())
     with tarfile.open(fileobj=packed, mode="w:gz") as tar:
         # A server of our own is in two halves: the model's, and the one they all share.
         shared = [CUSTOM] if (folder / "server.py").is_file() else []
@@ -47,7 +47,7 @@ def serving(catalog: dict[str, Any], name: str) -> str:
     ]
     return "\n".join(
         [
-            f"source={shlex.quote(entry['source'])}",
+            f"source={shlex.quote(run['source'])}",
             f"storages=({shlex.join(storages)})",
             f"options=({shlex.join(options)})",
             f"build={build.hexdigest()[:16]}",

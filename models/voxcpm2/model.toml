@@ -2,10 +2,12 @@
 alias = "vox"
 about = "many languages, and can copy a voice"
 makes = "speech"
-does = ["new", "copy-voice"]
 default = true
-voice = "({voice}){text}" # how it's told what the voice should be like
-source = "openbmb/VoxCPM2@7936080b41163874f38610f46f438e2c0757f9fd"
+does = ["new", "copy-voice"]
 
-[serve]
+[run]
+source = "openbmb/VoxCPM2@7936080b41163874f38610f46f438e2c0757f9fd"
 gpu_memory = 24
+
+[prompt]
+voice = "({voice}){text}" # how it's told what the voice should be like

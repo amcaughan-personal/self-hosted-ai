@@ -145,18 +145,18 @@ def _job(catalog: dict[str, Any], name: str, part: str) -> Job | None:
         if not is_published(source):
             raise ValueError(f"{name} is only a file here, {source}, so copy it yourself")
         return Job(f"loras/{model}/{lora}", source=source) if part == "model" else None
-    entry = catalog["models"].get(name, {})
+    run = catalog["models"].get(name, {}).get("run", {})
     archive = catalog.get("archive", {})
-    if "source" not in entry and name not in archive:
-        own = [n for n, model in catalog["models"].items() if "source" in model]
+    if "source" not in run and name not in archive:
+        own = [n for n, model in catalog["models"].items() if "source" in model.get("run", {})]
         raise ValueError(
             f"nothing says where {name!r} comes from (it does for: {', '.join([*own, *archive])})"
         )
     if part == "model":
         # A small one that has a server of its own is inside it.
-        whole = entry.get("serve", {}).get("server") == "container"
-        return None if whole else Job(name, source=entry.get("source") or archive[name])
-    if "serve" not in entry:
+        whole = run.get("gpu_memory") == 0
+        return None if whole else Job(name, source=run.get("source") or archive[name])
+    if "source" not in run:
         return None
     how = serving(catalog, name)
     [build] = [line.removeprefix("build=") for line in how.splitlines() if line.startswith("build=")]
@@ -268,7 +268,7 @@ def saved(catalog: dict[str, Any]) -> int:
     missing = [
         f"{model} ({' and '.join(parts)})"
         for model, entry in catalog["models"].items()
-        if "serve" in entry
+        if "source" in entry.get("run", {})
         if (parts := [p for p in ("model", "server") if _job(catalog, model, p) and (model, p) not in kept])
     ]
     for model, entry in catalog["models"].items():

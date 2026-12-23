@@ -49,7 +49,7 @@ def catalog(tmp_path):
         for name in ("alpha", "empty", "ink", "kohya", "lost", "text")
     }
     loras["ink"]["begin"] = "In ink."
-    painter = {"makes": "images", "loras": loras, "ids": {"ec2": "painter"}}
+    painter = {"makes": "images", "loras": loras, "hosted": {"ec2": {"id": "painter"}}}
     backends = {"ec2": {"base_url": "http://localhost:1/v1"}}
     return {"backends": backends, "models": {"painter": painter, "plain": {"makes": "images"}}}
 

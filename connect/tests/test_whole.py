@@ -17,7 +17,7 @@ from aws import disconnect, environment, install
 from folders import write
 from pretend import Server
 
-SERVE = {"source": "a/b@c", "serve": {"gpu_memory": 48}}
+SERVE = {"run": {"source": "a/b@c", "gpu_memory": 48}}
 CATALOG = {
     "models": {
         "painter": SERVE | {"makes": "images", "default": True, "does": ["new", "redraw"]},

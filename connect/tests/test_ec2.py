@@ -294,7 +294,7 @@ def test_another_model_on_the_machine_is_left_alone(server, tmp_path):
 
 def test_a_model_that_no_machine_can_run_is_refused(start, tmp_path):
     shutil.copytree(tmp_path / "models/gpt-oss-20b", tmp_path / "models/huge")
-    (tmp_path / "models/huge/model.toml").write_text('source = "a/b@c"\nserve.gpu_memory = 999')
+    (tmp_path / "models/huge/model.toml").write_text('run = {source = "a/b@c", gpu_memory = 999}')
     assert "huge needs a GPU with 999 GB" in start("huge").stderr
     assert "no model 'gpt-9'" in start("gpt-9").stderr
     assert calls(tmp_path) == ""

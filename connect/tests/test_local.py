@@ -13,17 +13,17 @@ FAKES = {
     "curl": "#!/bin/sh\n",
     "nvidia-smi": '#!/bin/sh\n[ -n "$GPU" ] || exit 1\necho "$GPU"\n',
 }
-SERVE = {"source": "a/b@c1", "serve": {"gpu_memory": 48}}
+SERVE = {"run": {"source": "a/b@c1", "gpu_memory": 48}}
 CATALOG = {
     "backends": {
         "local": {"base_url": "http://localhost:4321/v1"},
         "ec2": {"base_url": "http://localhost:1"},
     },
     "models": {
-        "both": SERVE | {"ids": {"local": "both:small"}},
+        "both": {"run": SERVE["run"] | {"ollama": "both:small"}},
         "big": SERVE,
-        "elsewhere": {"ids": {"bedrock": "x"}},
-        "listener": {"makes": "transcripts", "source": "a/b@c1", "serve": {"server": "container"}},
+        "elsewhere": {"hosted": {"bedrock": {"id": "x"}}},
+        "listener": {"makes": "transcripts", "run": {"source": "a/b@c1", "gpu_memory": 0}},
     },
 }
 
@@ -60,15 +60,16 @@ def test_a_big_enough_gpu_runs_the_model_itself(up):
     result, [started] = up("both", gpu="49140\n8192")
     assert result.returncode == 0
     assert "self-hosted-ai:both" in started and "127.0.0.1:4321:8000" in started
-    assert "--served-model-name both both:small" in started  # so either name works at that address
+    assert "--served-model-name both" in started
     assert up("big", gpu="49140")[1]
 
 
-def test_otherwise_its_a_compressed_copy_if_there_is_one(up):
+def test_otherwise_its_a_compressed_copy_if_there_is_one(up, tmp_path):
     for gpu in ("", "24564"):
         result, [started] = up("both", gpu)
         assert "ollama" in started and "127.0.0.1:4321:11434" in started
         assert "ai opencode --model both --on local" in result.stdout
+        assert "ollama cp both:small both\n" in (tmp_path / "log").read_text()  # so it has the same name
 
 
 def test_a_model_that_needs_no_gpu_runs_its_own_container(up):

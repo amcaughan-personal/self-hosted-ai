@@ -2,14 +2,12 @@
 alias = "gpt-oss"
 about = "small and weak: for testing"
 context = 128000
+
+[run]
 source = "openai/gpt-oss-20b@6cee5e81ee83917806bbde320786a8fb61efebee"
-
-[price]
-bedrock = { input = 0.07, output = 0.30 }
-
-[ids]
-bedrock = "openai.gpt-oss-20b-1:0"
-local = "gpt-oss:20b"
-
-[serve]
 gpu_memory = 24
+ollama = "gpt-oss:20b" # a smaller copy, for a computer without that GPU
+
+[hosted.bedrock]
+id = "openai.gpt-oss-20b-1:0"
+price = { input = 0.07, output = 0.30 }

@@ -29,13 +29,17 @@ def begin(catalog: dict[str, Any], model: str, hours: float | None = None, most:
 def now(catalog: dict[str, Any], certain: bool = False) -> Up | None:
     found = served(catalog["backends"]["local"]["base_url"])
     for name, model in catalog["models"].items():
-        if "serve" in model and model.get("ids", {}).get("local", name) in found:
+        if "run" in model and name in found:
             return Up(name, True, "")
     return None
 
 
 def fits(needs: dict[str, Any]) -> bool:
-    return own_gpu() >= int(needs.get("gpu_memory", 0))
+    return "ollama" in needs or _fits_gpu(needs)
+
+
+def _fits_gpu(needs: dict[str, Any]) -> bool:
+    return own_gpu() >= needs.get("gpu_memory", 1)
 
 
 def price(_: dict[str, Any]) -> str:
@@ -70,14 +74,13 @@ def _up(catalog: dict[str, Any], model: str) -> None:
     entry = catalog["models"].get(model)
     if not entry:
         raise ValueError(f"no model {model!r}")
-    serve = entry.get("serve")
-    small = entry.get("ids", {}).get("local")
-    if serve and fits(serve):
-        command = [SERVERS / f"{serve.get('server', 'gpu')}.sh", "up", model]
-    elif small:
-        command = [SERVERS / "ollama.sh", "up", small]
-    elif serve:
-        needs = f"an NVIDIA GPU with {serve['gpu_memory']} GB"
+    needs = entry.get("run")
+    if needs and _fits_gpu(needs):
+        command = [SERVERS / ("gpu.sh" if needs["gpu_memory"] else "container.sh"), "up", model]
+    elif needs and "ollama" in needs:
+        command = [SERVERS / "ollama.sh", "up", needs["ollama"], model]
+    elif needs:
+        needs = f"an NVIDIA GPU with {needs['gpu_memory']} GB"
         raise ValueError(f"{model} needs {needs}, and this computer {_has()}")
     else:
         raise ValueError(f"{model} can't run on this computer")

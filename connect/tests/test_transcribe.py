@@ -11,8 +11,8 @@ from connect.place import Up
 CATALOG = {
     "backends": {"local": {"base_url": "http://localhost:1/v1"}},
     "models": {
-        "writer": {"ids": {"local": "w"}},
-        "listener": {"makes": "transcripts", "ids": {"local": "l1"}},
+        "writer": {"hosted": {"local": {"id": "w"}}},
+        "listener": {"makes": "transcripts", "hosted": {"local": {"id": "l1"}}},
     },
 }
 

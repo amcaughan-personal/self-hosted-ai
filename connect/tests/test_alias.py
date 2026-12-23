@@ -9,10 +9,10 @@ from folders import write
 from connect import __main__ as cli
 from connect.catalog import full_name, load_catalog, short_name
 
-LONG = {"alias": "short", "ids": {"api": "x"}, "about": "good"}
+LONG = {"alias": "short", "hosted": {"api": {"id": "x"}}, "about": "good"}
 CATALOG = {
     "backends": {"api": {"base_url": "http://localhost:1"}, "local": {"base_url": "http://localhost:1"}},
-    "models": {"long-name-7b": LONG, "plain": {"ids": {"api": "y"}}},
+    "models": {"long-name-7b": LONG, "plain": {"hosted": {"api": {"id": "y"}}}},
 }
 
 

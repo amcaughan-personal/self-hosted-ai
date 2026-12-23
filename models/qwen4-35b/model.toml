@@ -2,8 +2,8 @@
 alias = "qwen-big"
 about = "the best at code of those we run ourselves"
 context = 128000
-source = "Qwen/Qwen4-35B-A3B-FP8@96ea0a8503cae69ab63ba4710bce595e50d2998e"
 
-[serve]
+[run]
+source = "Qwen/Qwen4-35B-A3B-FP8@96ea0a8503cae69ab63ba4710bce595e50d2998e"
 gpu_memory = 48
 memory = 64

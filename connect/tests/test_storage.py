@@ -10,7 +10,7 @@ import pytest
 from folders import write
 
 SOURCE = "maker/model@" + "a" * 40
-MODEL = {"source": SOURCE, "serve": {"gpu_memory": 1}}
+MODEL = {"run": {"source": SOURCE, "gpu_memory": 1}}
 
 
 @pytest.fixture
@@ -18,8 +18,12 @@ def ai(tmp_path):
     drive = tmp_path / "drive"
     drive.mkdir()
     storage = {"drive": {"at": str(drive)}, "gone": {"at": str(tmp_path / "nowhere")}}
-    small = {"source": SOURCE, "serve": {"server": "container"}}
-    models = {"big": MODEL | {"loras": True}, "small": small, "rented": {"ids": {"api": "x"}}}
+    small = {"run": {"source": SOURCE, "gpu_memory": 0}}
+    models = {
+        "big": {"run": MODEL["run"] | {"loras": True}},
+        "small": small,
+        "rented": {"hosted": {"api": {"id": "x"}}},
+    }
     write(tmp_path, {"storage": storage, "archive": {"huge": SOURCE}, "models": models})
     for name, source in {"ink": SOURCE, "own": "~/own.safetensors"}.items():
         (tmp_path / "models/big/loras" / name).mkdir(parents=True)

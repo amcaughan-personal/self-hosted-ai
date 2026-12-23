@@ -15,7 +15,9 @@ from connect.where import resolve
 
 CATALOG = {
     "backends": {"ec2": {"base_url": "http://localhost:1/v1"}},
-    "models": {"painter": {"makes": "images", "settings": {"steps": 9}, "ids": {"ec2": "painter-v1"}}},
+    "models": {
+        "painter": {"makes": "images", "settings": {"steps": 9}, "hosted": {"ec2": {"id": "painter-v1"}}}
+    },
 }
 
 
@@ -102,7 +104,7 @@ def test_a_picture_can_be_changed(monkeypatch, tmp_path):
     models = {
         "painter": painter,
         "remixer": painter | {"does": ["new", "redraw"]},
-        "editor": painter | {"does": ["change"], "ids": {"ec2": "editor-v1"}},
+        "editor": painter | {"does": ["change"], "hosted": {"ec2": {"id": "editor-v1"}}},
     }
     catalog = CATALOG | {"models": models}
     picture = tmp_path / "fox.png"
