@@ -249,9 +249,10 @@ it on Bedrock yet.
 
 1. Its `source`, at an exact version.
 2. Under `serve`, the GPU memory it needs. `ai ec2` picks the cheapest machine that has it.
-3. A `servers/<model>/Dockerfile`: a server at an exact version, and an `ENTRYPOINT` with the options
-   its makers give. Read their page rather than copying another model's options. `ai` adds the
-   model's place and name to the end of that command. Other files in the folder can be copied in.
+3. A `servers/<model>/Dockerfile`: a server at an exact version, its command as `ENTRYPOINT`, and the
+   options its makers give as `CMD`. Read their page rather than copying another model's options.
+   The model's place goes between the two. Run it as the image's `vllm` user, not root. Other files
+   in the folder can be copied in.
 
 Then start it once for real: `ai ec2 up <model>`, then `ai drill --model <model> --on ec2`, or
 `ai image` or `ai speech` if it makes those. The tests here can't tell whether a model starts.

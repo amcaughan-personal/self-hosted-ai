@@ -18,7 +18,7 @@ usage() {
 }
 
 up() { # <model>
-  local model=$1 serving source="" files="" options=() place=() at folder
+  local model=$1 serving source="" files="" options=() place=() usual=() at folder
   # What to run comes from models.yaml. A rented machine doesn't have that, so `ai ec2` sends the answer.
   if [ -n "${SERVING:-}" ]; then serving=$(cat "$SERVING"); else serving=$(ai serving "$model"); fi
   eval "$serving"
@@ -26,6 +26,8 @@ up() { # <model>
   base64 -d <<<"$files" | tar -xz -C "$folder"
   docker build -t "$name:$model" "$folder"
   rm -r "$folder"
+  # vLLM wants the model first, so it goes between the image's command and its usual options (CMD).
+  mapfile -t usual < <(docker image inspect -f '{{range .Config.Cmd}}{{println .}}{{end}}' "$name:$model" | grep .)
   if [ -n "${MODEL_DIR:-}" ]; then
     place=(-v "$(realpath "$MODEL_DIR"):/model:ro")
     at=(/model)
@@ -36,8 +38,8 @@ up() { # <model>
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --gpus all --ipc=host -p "127.0.0.1:$port:8000" \
     -e VLLM_NO_USAGE_STATS=1 -e HF_HUB_DISABLE_TELEMETRY=1 \
-    -v "$name:/root/.cache/huggingface" "${place[@]}" "$name:$model" \
-    "${at[@]}" "${options[@]}" >/dev/null
+    -v "$name:/home/vllm/.cache" "${place[@]}" "$name:$model" \
+    "${at[@]}" "${usual[@]}" "${options[@]}" >/dev/null
   until curl -sf -o /dev/null "http://localhost:$port/health"; do
     if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then
       docker logs --tail 30 "$name"
