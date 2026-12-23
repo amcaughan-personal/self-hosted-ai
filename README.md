@@ -134,8 +134,10 @@ Each part knows only the contract with the next, so any of them can be replaced:
   command works: `ai <command> --model <name>`. One with its own configuration format (OpenCode)
   has a small adapter in `connect/src/connect/agents.py`, the only place that knows the format.
 - **`models.yaml`** says which backends exist, and everything about each model: what each backend
-  calls it and, for one we can run ourselves, the container that serves it. Agents and tasks never
-  name a backend.
+  calls it and, for one we can run ourselves, where it comes from and the GPU it needs. Agents and
+  tasks never name a backend.
+- **`servers/<model>/Dockerfile`** is the server for a model we run ourselves: its version, options, and
+  anything else it needs. The machine that runs the model builds it.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
   offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures and speech, it's
   OpenAI's APIs for those.)
@@ -240,14 +242,16 @@ it isn't fully compatible with the protocol. Claude isn't listed because this AW
 it on Bedrock yet.
 
 **A model or backend that's only for you** goes in `~/.config/ai/config.yaml`, in the same format.
-`ai` adds it to the ones here, and yours wins if both use the same name.
+`ai` adds it to the ones here, and yours wins if both use the same name. Its Dockerfile goes in
+`~/.config/ai/servers/<model>/`.
 
 **A model for the rented GPU** also needs, in the same entry:
 
 1. Its `source`, at an exact version.
 2. Under `serve`, the GPU memory it needs. `ai ec2` picks the cheapest machine that has it.
-3. Also under `serve`, the options its makers give for vLLM. Read their page rather than copying
-   another model's options. If it needs another server image, check what command that image starts.
+3. A `servers/<model>/Dockerfile`: a server at an exact version, and an `ENTRYPOINT` with the options
+   its makers give. Read their page rather than copying another model's options. `ai` adds the
+   model's place and name to the end of that command. Other files in the folder can be copied in.
 
 Then start it once for real: `ai ec2 up <model>`, then `ai drill --model <model> --on ec2`, or
 `ai image` or `ai speech` if it makes those. The tests here can't tell whether a model starts.

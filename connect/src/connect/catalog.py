@@ -30,9 +30,13 @@ class Connection:
 
 def load_catalog(path: Path, own: Path | None = None) -> dict[str, Any]:
     """What's in models.yaml, plus the user's own file of the same format, if there is one."""
-    catalog = yaml.safe_load(path.read_text())
-    if own and own.is_file():
-        for part, entries in (yaml.safe_load(own.read_text()) or {}).items():
+    catalog: dict[str, Any] = {}
+    for file in [path, own] if own and own.is_file() else [path]:
+        parts = yaml.safe_load(file.read_text()) or {}
+        for name, model in parts.get("models", {}).items():
+            if "serve" in model:
+                model["server"] = file.parent / "servers" / name  # the folder with its Dockerfile
+        for part, entries in parts.items():
             catalog[part] = catalog.get(part, {}) | entries if isinstance(entries, dict) else entries
     return catalog
 

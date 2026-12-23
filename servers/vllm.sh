@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Serve one model from this machine's NVIDIA GPU: vLLM in Docker, reachable from this machine only.
+# Serve one model from this machine's NVIDIA GPU, in Docker, reachable from this machine only.
 # Needs the NVIDIA Container Toolkit. `ai ec2` runs this on a rented machine, and `ai local` on this one.
 #
-#   servers/vllm.sh up <model>    start it. The first time, it downloads the model
+#   servers/vllm.sh up <model>    build its Dockerfile and start it. The first time, it downloads the model
 #   servers/vllm.sh down          stop it. The download stays in the Docker volume
 #
-# models.yaml says which models it can run, and how much GPU memory each needs.
+# models.yaml says which models it can run. servers/<model>/Dockerfile is the server for each.
 # To use a copy from save_model.py instead of downloading: MODEL_DIR=<its folder>
 set -euo pipefail
 
@@ -18,10 +18,14 @@ usage() {
 }
 
 up() { # <model>
-  local model=$1 serving image="" source="" command=() options=() place=() at
+  local model=$1 serving source="" files="" options=() place=() at folder
   # What to run comes from models.yaml. A rented machine doesn't have that, so `ai ec2` sends the answer.
   if [ -n "${SERVING:-}" ]; then serving=$(cat "$SERVING"); else serving=$(ai serving "$model"); fi
   eval "$serving"
+  folder=$(mktemp -d)
+  base64 -d <<<"$files" | tar -xz -C "$folder"
+  docker build -t "$name:$model" "$folder"
+  rm -r "$folder"
   if [ -n "${MODEL_DIR:-}" ]; then
     place=(-v "$(realpath "$MODEL_DIR"):/model:ro")
     at=(/model)
@@ -32,8 +36,8 @@ up() { # <model>
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --gpus all --ipc=host -p "127.0.0.1:$port:8000" \
     -e VLLM_NO_USAGE_STATS=1 -e HF_HUB_DISABLE_TELEMETRY=1 \
-    -v "$name:/root/.cache/huggingface" "${place[@]}" "$image" \
-    "${command[@]}" "${at[@]}" "${options[@]}" >/dev/null
+    -v "$name:/root/.cache/huggingface" "${place[@]}" "$name:$model" \
+    "${at[@]}" "${options[@]}" >/dev/null
   until curl -sf -o /dev/null "http://localhost:$port/health"; do
     if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then
       docker logs --tail 30 "$name"
