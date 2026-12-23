@@ -64,12 +64,16 @@ ai gpu up z-image-turbo
 ```
 
 When it says it's ready, open another terminal and ask for as many as you like. Each takes a few
-seconds, and is saved in `~/ai-output`:
+seconds, and is saved in a folder for its model, in `~/ai-output`:
 
 ```bash
 ai image "a red fox in snow"
 ai image "a red fox asleep in snow" --count 4
+ai image "a red fox in snow" --seed 7 --set num_inference_steps=20
 ```
+
+A model's usual settings are in `models.yaml`; `--set` changes one for that picture. Each file also
+holds its prompt, model, seed, size and settings, so you can make it again.
 
 To save them somewhere else every time, put this in `~/.config/ai/config.yaml`. For just one, add
 `--out <folder>`.

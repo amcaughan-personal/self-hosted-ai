@@ -16,7 +16,7 @@ from connect.catalog import Connection
 def make(
     connection: Connection, prompt: str, folder: Path, size: str, count: int, seed: int | None
 ) -> list[Path]:
-    """Each picture is a PNG that also holds its prompt, model and seed, to make it again."""
+    """Each picture is a PNG that also holds everything that made it, to make it again."""
     folder.mkdir(parents=True, exist_ok=True)
     first = random.randrange(1_000_000) if seed is None else seed
     return [_make_one(connection, prompt, folder, size, first + number) for number in range(count)]
@@ -47,7 +47,8 @@ def _make_one(connection: Connection, prompt: str, folder: Path, size: str, seed
     while path.exists():  # another size, say, or a long prompt that starts the same
         copy += 1
         path = folder / f"{name}-{seed}-{copy}.png"
-    path.write_bytes(_with_notes(png, {"prompt": prompt, "model": connection.model, "seed": str(seed)}))
+    notes = {"prompt": prompt, "model": connection.model, "seed": str(seed), "size": size}
+    path.write_bytes(_with_notes(png, notes | {"settings": json.dumps(connection.settings)}))
     return path
 
 

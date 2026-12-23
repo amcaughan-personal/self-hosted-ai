@@ -4,8 +4,11 @@ import argparse
 import os
 import shutil
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
+
+import yaml
 
 from connect.agents import launch
 from connect.catalog import load_catalog, makes_images, resolve
@@ -45,7 +48,8 @@ Examples:
 
 Images:
   ai image "a red fox in snow" [--model <name>] [--on <backend>]
-    --out <folder>        where to save it (default: {output})
+    --out <folder>        where to save it (default: {output}/<model>)
+    --set <name>=<value>  change one of the model's settings, for this picture. Repeat for more
     --count <n>           make several
     --size <w>x<h>        default: 1024x1024
     --seed <n>            the same seed, prompt and model make the same picture again. It's
@@ -136,7 +140,8 @@ def _image(
 ) -> int:
     parser = argparse.ArgumentParser(prog="ai image", usage='ai image "<what>" [options] (see `ai help`)')
     parser.add_argument("prompt")
-    parser.add_argument("--out", type=Path, default=output)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--set", action="append", default=[], metavar="<name>=<value>")
     parser.add_argument("--count", type=int, default=1)
     parser.add_argument("--size", default="1024x1024")
     parser.add_argument("--seed", type=int)
@@ -146,11 +151,29 @@ def _image(
         sys.exit(f"ai: {model} doesn't make images")
     try:
         connection = resolve(catalog, model, backend)
-        for path in make(connection, args.prompt, args.out, args.size, args.count, args.seed):
+        connection = replace(connection, settings=connection.settings | _settings(args.set))
+        folder = args.out or output / model
+        for path in make(connection, args.prompt, folder, args.size, args.count, args.seed):
             print(path)
     except (ValueError, RuntimeError) as error:
         sys.exit(f"ai: {error}")
     return 0
+
+
+def _settings(changes: list[str]) -> dict[str, Any]:
+    """What --set asks for. Values are read as in models.yaml, so 4 is a number."""
+    settings = {}
+    for change in changes:
+        name, equals, value = change.partition("=")
+        if not name or not equals:
+            raise ValueError(f"--set {change}: write it as <name>=<value>")
+        if name in ("model", "prompt", "size", "seed"):
+            raise ValueError(f"--set can't change the {name}: it has its own place (see `ai help`)")
+        try:
+            settings[name] = yaml.safe_load(value)
+        except yaml.YAMLError:
+            raise ValueError(f"--set {change}: can't read that value") from None
+    return settings
 
 
 def _drill(catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str]) -> int:

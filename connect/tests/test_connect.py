@@ -111,7 +111,7 @@ def test_your_settings_say_where_pictures_go(tmp_path):
         command = [sys.executable, "-m", "connect", "help"]
         env = {k: v for k, v in os.environ.items() if k != "MODELS_FILE"} | {"HOME": str(tmp_path)}
         text = subprocess.run(command, env=env, capture_output=True, text=True).stdout
-        return re.search(r"where to save it \(default: (.*)\)", text)[1]
+        return re.search(r"where to save it \(default: (.*)/<model>\)", text)[1]
 
     assert saves_in() == f"{tmp_path}/ai-output"
     config = tmp_path / ".config/ai/config.yaml"
