@@ -12,15 +12,15 @@ from typing import Any, NoReturn
 
 import yaml
 
+from connect import ec2, local
 from connect.agents import launch
-from connect.catalog import load_catalog, makes_images, resolve
+from connect.catalog import Connection, load_catalog, makes_images, places, resolve, served
 from connect.drill import connections, drill, find_tasks
-from connect.ec2 import main as ec2
-from connect.ec2 import price
 from connect.image import make
 from connect.serving import saved, serving
 
 REPO = Path(__file__).parents[3]
+PLACES = {"ec2": ec2, "local": local}  # the backends that this can start
 
 HELP = """\
 ai: start any AI agent on any model, wherever the model runs.
@@ -28,14 +28,16 @@ ai: start any AI agent on any model, wherever the model runs.
 Usage:
   ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
   ai models        list the models, and the backends each is on
-  ai image <what>  make a picture, and save it in the folder you're in
-  ai ec2           rent a GPU machine for one of our own models: `ai ec2 help`
+  ai image <what>  make a picture
+  ai ec2           run one of our own models on a rented GPU machine: `ai ec2 help`
+  ai local         run a model on this computer: `ai local help`
   ai drill         run the same checked tasks on every model and backend, and compare
   ai help          show this
 
 Options:
   --model <name>   which model
-  --on <backend>   where to run it (default: the first backend listed for the model)
+  --on <backend>   where to run it (default: the first backend listed for the model). If that's ec2
+                   or local and it isn't running there, this offers to start it
 
 Agents:
   opencode         a coding agent for the folder you're in; it can edit files and run commands
@@ -74,7 +76,7 @@ Backends:
 
 If it doesn't work:
   "No AWS credentials", or an expired key    sign in to AWS again, then rerun
-  can't connect to the local backend         start its server: servers/ollama.sh up
+  can't connect to the local backend         start one: ai local up <model>
   can't connect to the ec2 backend           rent a machine: ai ec2 up <model> (from $0.80 an hour)
 
 Models and backends are defined in {path},
@@ -91,8 +93,8 @@ def main() -> None:
         path, own = Path(os.environ["MODELS_FILE"]), None
     catalog = load_catalog(path, own)
     output = Path(catalog.get("output", "~/ai-output")).expanduser()
-    if sys.argv[1:2] == ["ec2"]:  # before anything else reads its arguments: some are an agent's
-        sys.exit(ec2(catalog, sys.argv[2:]))
+    if sys.argv[1:2] in (["ec2"], ["local"]):  # before anything reads its arguments: some are an agent's
+        sys.exit(PLACES[sys.argv[1]].main(catalog, sys.argv[2:]))
 
     # No abbreviations and no built-in --help, so that agents get their own options untouched.
     parser = argparse.ArgumentParser(prog="ai", usage=argparse.SUPPRESS, allow_abbrev=False, add_help=False)
@@ -126,6 +128,7 @@ def main() -> None:
         sys.exit(f'ai: {args.model} makes images: ai image "..." --model {args.model}')
     try:
         connection = resolve(catalog, args.model, args.on)
+        _start_if_needed(catalog, connection, command)
         command, env = launch(command, connection)
     except (ValueError, RuntimeError) as error:
         sys.exit(f"ai: {error}")
@@ -134,6 +137,20 @@ def main() -> None:
             f"ai: {args.model} on {connection.backend} ({connection.base_url})", file=sys.stderr, flush=True
         )
     _run(command, env)
+
+
+def _start_if_needed(catalog: dict[str, Any], connection: Connection, command: list[str]) -> None:
+    """If the model isn't running in a place that this can start, offer to, and run the command
+    there. Only a person can agree: a script has to start it itself."""
+    model, backend = connection.model, connection.backend
+    if backend not in PLACES or connection.model_id in served(connection.base_url):
+        return
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        raise ValueError(f"{model} isn't running on {backend}: ai {backend} up {model}")
+    try:
+        sys.exit(PLACES[backend].offer(catalog, model, command))
+    except KeyboardInterrupt:
+        sys.exit(130)
 
 
 def _run(command: list[str], env: dict[str, str]) -> NoReturn:
@@ -160,6 +177,7 @@ def _image(
     try:
         connection = resolve(catalog, model, backend)
         connection = replace(connection, settings=connection.settings | _settings(args.set))
+        _start_if_needed(catalog, connection, ["image", *arguments])
         folder = args.out or output / model
         # Only the files go to stdout, so that scripts can use them.
         what = "a picture" if args.count == 1 else f"{args.count} pictures"
@@ -229,9 +247,10 @@ def _models(catalog: dict[str, Any]) -> str:
     width = max(len(name) for name in catalog["models"])
     lines = []
     for name, model in catalog["models"].items():
-        line = f"  {name:{width}} {', '.join(model['ids'])}"
-        if "ec2" in model["ids"] and "serve" in model:
-            line += f" ({price(name, model['serve'])})"
+        found = {place: "" for place in places(catalog, name)}
+        if "serve" in model:
+            found["ec2"] = f" ({ec2.price(name, model['serve'])})"
+        line = f"  {name:{width}} {', '.join(place + cost for place, cost in found.items())}"
         lines.append(line + ("  makes pictures" if makes_images(catalog, name) else ""))
     return "\n".join(lines)
 

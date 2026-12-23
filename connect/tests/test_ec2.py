@@ -2,6 +2,7 @@
 
 import json
 import os
+import pty
 import re
 import shutil
 import signal
@@ -161,13 +162,14 @@ def test_an_earlier_machines_timer_doesnt_count(ec2, tmp_path):
 
 @pytest.fixture
 def server(ec2, tmp_path):
-    """A model server at the ec2 backend's address."""
+    """A model server at the ec2 backend's address, while there's a machine."""
 
     class Models(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b'{"data": [{"id":"qwen3.8-27b"}]}')
+            up = (tmp_path / "machine").exists()
+            self.wfile.write(b'{"data": [{"id":"qwen3.8-27b"}]}' if up else b'{"data": []}')
 
         def log_message(self, *_):
             pass
@@ -247,6 +249,57 @@ def test_stopping_it_before_the_deadline_is_set_deletes_the_machine(ec2, tmp_pat
 )
 def test_up_picks_the_cheapest_machine_that_can_run_the_model(ec2, tmp_path, model, machine):
     assert f"({machine}) for {model}" in ec2("up", model).stdout
+
+
+def at_a_terminal(tmp_path, answer, *command):
+    """Run `ai` as a person would, and give its question an answer."""
+    ours, theirs = pty.openpty()
+    os.write(ours, f"{answer}\n".encode())
+    process = subprocess.run(
+        [AI, *command],
+        env=environment(tmp_path),
+        stdin=theirs,
+        stderr=theirs,
+        stdout=subprocess.PIPE,
+        timeout=20,
+    )
+    os.close(theirs)
+    said = os.read(ours, 100_000).decode()
+    os.close(ours)
+    return process.stdout.decode(), said
+
+
+HI = ("opencode", "run", "hi", "--model", "qwen3.8-27b", "--on", "ec2")
+
+
+def test_a_model_that_isnt_running_is_rented_only_if_you_agree(ec2, server, tmp_path):
+    for answer in ("n", ""):
+        output, said = at_a_terminal(tmp_path, answer, *HI)
+        assert "Rent a machine for it? It's $1.86 an hour" in said
+        assert "opencode" not in output
+        assert "run-instances" not in calls(tmp_path)
+
+    (tmp_path / "console").write_text("stage: loading\n")
+    output, _ = at_a_terminal(tmp_path, "y", *HI)
+    assert "run hi on qwen3.8-27b" in output
+    assert hours_left(tmp_path) == pytest.approx(4, abs=0.05)
+    assert (tmp_path / "machine").exists()
+
+
+def test_a_script_is_never_asked_and_never_rents(ec2, server, tmp_path):
+    result = ec2(*HI, script=(AI,))
+    assert "qwen3.8-27b isn't running on ec2: ai ec2 up qwen3.8-27b" in result.stderr
+    assert result.returncode == 1
+    assert calls(tmp_path) == ""
+
+
+def test_another_model_on_the_machine_is_left_alone(ec2, server, tmp_path):
+    running(tmp_path)
+    catalog = (tmp_path / "models.yaml").read_text()
+    (tmp_path / "models.yaml").write_text(re.sub(r"localhost:\d+/v1", "localhost:1/v1", catalog))
+    _, said = at_a_terminal(tmp_path, "y", *HI)
+    assert "the rented machine is running gpt-oss-20b" in said
+    assert (tmp_path / "machine").exists()
 
 
 def test_a_model_that_no_machine_can_run_is_refused(ec2, tmp_path):

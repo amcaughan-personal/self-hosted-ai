@@ -13,7 +13,8 @@ def serving(catalog: dict[str, Any], name: str) -> str:
         own = ", ".join(n for n, model in catalog["models"].items() if "serve" in model)
         raise ValueError(f"models.yaml doesn't say how to serve {name!r} (it does for: {own})")
     serve = entry["serve"]
-    options = [*serve.get("options", []), "--served-model-name", name]
+    names = dict.fromkeys([name, entry.get("ids", {}).get("local", name)])  # `local` may use another
+    options = [*serve.get("options", []), "--served-model-name", *names]
     if "context" in entry:
         options += ["--max-model-len", str(entry["context"]), "--enable-auto-tool-choice"]
     return "\n".join(

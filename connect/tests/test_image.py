@@ -63,6 +63,7 @@ def test_pictures_are_saved_with_what_made_them(monkeypatch, tmp_path):
 
 def test_each_model_has_a_folder_and_settings_can_be_changed(monkeypatch, tmp_path):
     made = []
+    monkeypatch.setattr(cli, "_start_if_needed", lambda *_: None)
     monkeypatch.setattr(
         cli, "make", lambda connection, _, folder, *__: made.append((connection, folder)) or []
     )
