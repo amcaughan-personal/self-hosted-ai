@@ -2,56 +2,28 @@
 
 import base64
 import json
-import random
-import re
 import struct
-import urllib.error
-import urllib.request
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
 
 from connect.catalog import Connection
+from connect.files import ask, save, seeds
 
 
 def make(
     connection: Connection, prompt: str, folder: Path, size: str, count: int, seed: int | None
 ) -> Iterator[Path]:
     """Each picture is a PNG that also holds everything that made it, to make it again."""
-    folder.mkdir(parents=True, exist_ok=True)
-    first = random.randrange(1_000_000) if seed is None else seed
-    for number in range(count):
-        yield _make_one(connection, prompt, folder, size, first + number)
-
-
-def _make_one(connection: Connection, prompt: str, folder: Path, size: str, seed: int) -> Path:
-    body = connection.settings | {
-        "model": connection.model_id,
-        "prompt": prompt,
-        "size": size,
-        "seed": seed,
-    }
-    request = urllib.request.Request(
-        f"{connection.base_url}/images/generations",
-        json.dumps(body | {"response_format": "b64_json"}).encode(),
-        {"Content-Type": "application/json", "Authorization": f"Bearer {connection.api_key}"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=600) as response:
-            png = base64.b64decode(json.load(response)["data"][0]["b64_json"])
-    except urllib.error.HTTPError as error:
-        raise RuntimeError(f"{connection.backend} refused: {error.read().decode()[:500]}") from None
-    except OSError as error:  # including a tunnel to a machine whose model is still loading
-        raise RuntimeError(f"nothing answers at {connection.base_url} yet ({error})") from None
-
-    name = "-".join(re.findall(r"[a-z0-9]+", prompt.lower()))[:50].strip("-") or "image"
-    path, copy = folder / f"{name}-{seed}.png", 1
-    while path.exists():  # another size, say, or a long prompt that starts the same
-        copy += 1
-        path = folder / f"{name}-{seed}-{copy}.png"
-    notes = {"prompt": prompt, "model": connection.model, "seed": str(seed), "size": size}
-    path.write_bytes(_with_notes(png, notes | {"settings": json.dumps(connection.settings)}))
-    return path
+    body = connection.settings | {"model": connection.model_id, "prompt": prompt, "size": size}
+    notes = {"prompt": prompt, "model": connection.model, "size": size}
+    notes["settings"] = json.dumps(connection.settings)
+    for number in seeds(seed, count):
+        answer = ask(
+            connection, "/images/generations", body | {"seed": number, "response_format": "b64_json"}
+        )
+        png = base64.b64decode(json.loads(answer)["data"][0]["b64_json"])
+        yield save(_with_notes(png, notes | {"seed": str(number)}), folder, prompt, number, "png")
 
 
 def _with_notes(png: bytes, notes: dict[str, str]) -> bytes:

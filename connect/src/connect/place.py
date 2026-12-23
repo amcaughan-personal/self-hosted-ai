@@ -4,7 +4,7 @@ import subprocess
 import sys
 from typing import Any
 
-from connect.catalog import makes_images
+from connect.catalog import makes
 
 
 def ask(question: str) -> bool:
@@ -13,7 +13,8 @@ def ask(question: str) -> bool:
 
 
 def example(catalog: dict[str, Any], model: str, backend: str) -> str:
-    command = 'ai image "a red fox"' if makes_images(catalog, model) else "ai opencode"
+    commands = {"images": 'ai image "a red fox"', "speech": 'ai speech "Hello there."'}
+    command = commands.get(makes(catalog, model), "ai opencode")
     return f"{command} --model {model} --on {backend}"
 
 

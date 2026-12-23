@@ -65,7 +65,7 @@ def test_each_model_has_a_folder_and_settings_can_be_changed(monkeypatch, tmp_pa
     made = []
     monkeypatch.setattr(cli, "_start_if_needed", lambda *_: None)
     monkeypatch.setattr(
-        cli, "make", lambda connection, _, folder, *__: made.append((connection, folder)) or []
+        cli.image, "make", lambda connection, _, folder, *__: made.append((connection, folder)) or []
     )
     cli._image(CATALOG, None, None, ["x", "--set", "steps=4", "--set", "style=a=b"], tmp_path)
     cli._image(CATALOG, None, None, ["x", "--out", "here"], tmp_path)
@@ -73,7 +73,7 @@ def test_each_model_has_a_folder_and_settings_can_be_changed(monkeypatch, tmp_pa
     assert made[1][0].settings == {"steps": 9}  # only that one picture's
     assert [folder for _, folder in made] == [tmp_path / "painter", Path("here")]
     for mistake in ("steps", "seed=3"):
-        with pytest.raises(SystemExit, match="--set"):
+        with pytest.raises(ValueError, match="--set"):
             cli._image(CATALOG, None, None, ["x", "--set", mistake], tmp_path)
 
 

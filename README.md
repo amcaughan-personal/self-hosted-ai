@@ -95,6 +95,18 @@ output: ~/Pictures/ai
 
 When you're finished, `ai ec2 down`, as above.
 
+### Make speech
+
+```bash
+ai speech "Good morning. The kettle is on."
+ai speech "All hands on deck!" --voice "an old sailor, gruff and slow"
+ai speech --file story.txt --like ~/ai-output/voxcpm2/all-hands-on-deck-7.wav
+```
+
+It offers to rent a machine if one isn't running. `--voice` describes a voice, and gives a slightly
+different one each time. When you like one, keep using it by giving its file to `--like`. The files
+go in `~/ai-output` and hold what made them, as with pictures.
+
 ### If something goes wrong
 
 | What you see | What to do |
@@ -125,7 +137,8 @@ Each part knows only the contract with the next, so any of them can be replaced:
   calls it and, for one we can run ourselves, the container that serves it. Agents and tasks never
   name a backend.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
-  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, it's OpenAI's image API.)
+  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures and speech, it's
+  OpenAI's APIs for those.)
   There is no gateway in between to run or secure.
 - **What builds up over time is plain files in git:** tasks here; skills in
   [dev-environment](https://github.com/amcaughan-personal/dev-environment), which OpenCode and
@@ -160,6 +173,7 @@ ai ec2 up qwen3.8-27b -- opencode
 | Model | Machine | About |
 |---|---|---|
 | `gpt-oss-20b` | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
+| `voxcpm2` (speech) | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
 | `qwen3.8-27b` | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 | `qwen4-35b` | `g6e.2xlarge`, 48 GB GPU | $2.24 an hour |
 | `z-image-turbo` (pictures) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
@@ -236,7 +250,7 @@ it on Bedrock yet.
    another model's options. If it needs another server image, check what command that image starts.
 
 Then start it once for real: `ai ec2 up <model>`, then `ai drill --model <model> --on ec2`, or
-`ai image` if it makes pictures. The tests here can't tell whether a model starts.
+`ai image` or `ai speech` if it makes those. The tests here can't tell whether a model starts.
 
 If you change the machine itself (`infra/terragrunt/modules/gpu-machine`), also ask AWS whether it
 would accept it, which is free: `aws ec2 run-instances --dry-run` with the launch template and a

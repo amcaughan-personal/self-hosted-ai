@@ -6,17 +6,17 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
 
 import yaml
 
-from connect import ec2, local
+from connect import ec2, image, local, speech
 from connect.agents import launch
-from connect.catalog import Connection, load_catalog, makes_images, places, resolve, served
+from connect.catalog import Connection, load_catalog, makes, places, resolve, served
 from connect.drill import connections, drill, find_tasks
-from connect.image import make
 from connect.serving import saved, serving
 
 REPO = Path(__file__).parents[3]
@@ -29,6 +29,7 @@ Usage:
   ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
   ai models        list the models, and the backends each is on
   ai image <what>  make a picture
+  ai speech <text> read something aloud
   ai ec2           run one of our own models on a rented GPU machine: `ai ec2 help`
   ai local         run a model on this computer: `ai local help`
   ai drill         run the same checked tasks on every model and backend, and compare
@@ -60,6 +61,13 @@ Images:
     --seed <n>            the same seed, prompt and model make the same picture again. It's
                           in each file's name, and nothing is overwritten
 
+Speech:
+  ai speech "Good morning." [--model <name>] [--on <backend>]
+    --voice <description>  "an old sailor, gruff and slow". Without it, the model picks one
+    --like <recording>     copy the voice in a WAV or MP3, such as one made earlier
+    --file <path>          read a text file instead
+    --out, --set, --count, --seed    as for images
+
 The drill:
   ai drill [task...] [--model <name>] [--on <backend>]    default: every task, everywhere
     --agent opencode      drill OpenCode instead of run-task
@@ -83,7 +91,7 @@ Models and backends are defined in {path},
 plus your own in ~/.config/ai/config.yaml. Set MODELS_FILE to use one other file instead.
 
 Your settings, also in ~/.config/ai/config.yaml:
-  output: <folder>     where pictures are saved
+  output: <folder>     where pictures and speech are saved
 """
 
 
@@ -117,15 +125,20 @@ def main() -> None:
         return
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
-    if command[0] == "image":
-        sys.exit(_image(catalog, args.model, args.on, command[1:], output))
+    if command[0] in ("image", "speech"):
+        make = _image if command[0] == "image" else _speech
+        try:
+            sys.exit(make(catalog, args.model, args.on, command[1:], output))
+        except (ValueError, RuntimeError, OSError) as error:
+            sys.exit(f"ai: {error}")
     if not args.model:
         if command[-1] in ("-h", "--help", "--version"):
             _run(command, {})
         sys.exit(f"ai: which model? Add --model <name>:\n{_models(catalog)}")
 
-    if makes_images(catalog, args.model):
-        sys.exit(f'ai: {args.model} makes images: ai image "..." --model {args.model}')
+    if (made := makes(catalog, args.model)) != "text":
+        command = "image" if made == "images" else made
+        sys.exit(f'ai: {args.model} makes {made}: ai {command} "..." --model {args.model}')
     try:
         connection = resolve(catalog, args.model, args.on)
         _start_if_needed(catalog, connection, command)
@@ -163,36 +176,82 @@ def _run(command: list[str], env: dict[str, str]) -> NoReturn:
 def _image(
     catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
 ) -> int:
-    parser = argparse.ArgumentParser(prog="ai image", usage='ai image "<what>" [options] (see `ai help`)')
+    parser = _file_parser("image")
     parser.add_argument("prompt")
+    parser.add_argument("--size", default="1024x1024")
+    args = parser.parse_args(arguments)
+    connection = _maker(catalog, "images", model, backend, ["image", *arguments], args.set)
+    folder = args.out or output / connection.model
+    what = "a picture" if args.count == 1 else f"{args.count} pictures"
+    print(f"Making {what} with {connection.model} on {connection.backend}, {args.size}...", file=sys.stderr)
+    _show(image.make(connection, args.prompt, folder, args.size, args.count, args.seed), folder)
+    return 0
+
+
+def _speech(
+    catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
+) -> int:
+    parser = _file_parser("speech")
+    parser.add_argument("text", nargs="?")
+    parser.add_argument("--file", type=Path)
+    parser.add_argument("--voice")
+    parser.add_argument("--like", type=Path)
+    args = parser.parse_args(arguments)
+    if bool(args.text) == bool(args.file):
+        raise ValueError('what should it say? ai speech "<text>", or --file <path>')
+    text = args.text or args.file.read_text().strip()
+    if args.like and not args.like.is_file():  # before renting a machine for it
+        raise ValueError(f"no recording at {args.like}")
+    connection = _maker(catalog, "speech", model, backend, ["speech", *arguments], args.set)
+    folder = args.out or output / connection.model
+    parts = len(speech.pieces(text))
+    long = f", in {parts} parts" if parts > 1 else ""
+    print(f"Speaking with {connection.model} on {connection.backend}{long}...", file=sys.stderr)
+    made = speech.make(connection, text, folder, args.voice, args.like, args.count, args.seed)
+    _show(made, folder, lambda path: f", plays for {speech.seconds(path):.0f} s")
+    return 0
+
+
+def _file_parser(command: str) -> argparse.ArgumentParser:
+    """The options that `ai image` and `ai speech` share."""
+    parser = argparse.ArgumentParser(
+        prog=f"ai {command}", usage=f'ai {command} "<what>" [options] (see `ai help`)'
+    )
     parser.add_argument("--out", type=Path)
     parser.add_argument("--set", action="append", default=[], metavar="<name>=<value>")
     parser.add_argument("--count", type=int, default=1)
-    parser.add_argument("--size", default="1024x1024")
     parser.add_argument("--seed", type=int)
-    args = parser.parse_args(arguments)
-    model = model or next(name for name in catalog["models"] if makes_images(catalog, name))
-    if not makes_images(catalog, model):
-        sys.exit(f"ai: {model} doesn't make images")
-    try:
-        connection = resolve(catalog, model, backend)
-        connection = replace(connection, settings=connection.settings | _settings(args.set))
-        _start_if_needed(catalog, connection, ["image", *arguments])
-        folder = args.out or output / model
-        # Only the files go to stdout, so that scripts can use them.
-        what = "a picture" if args.count == 1 else f"{args.count} pictures"
-        print(f"Making {what} with {model} on {connection.backend}, {args.size}...", file=sys.stderr)
+    return parser
+
+
+def _maker(
+    catalog: dict[str, Any],
+    kind: str,
+    model: str | None,
+    backend: str | None,
+    command: list[str],
+    changes: list[str],
+) -> Connection:
+    """A model that makes this kind of thing (default: the first in models.yaml), running."""
+    model = model or next(name for name in catalog["models"] if makes(catalog, name) == kind)
+    if makes(catalog, model) != kind:
+        raise ValueError(f"{model} doesn't make {kind}")
+    connection = resolve(catalog, model, backend)
+    connection = replace(connection, settings=connection.settings | _settings(changes))
+    _start_if_needed(catalog, connection, command)
+    return connection
+
+
+def _show(made: Iterator[Path], folder: Path, about: Callable[[Path], str] = lambda _: "") -> None:
+    """Only the files go to stdout, so that scripts can use them."""
+    began = time.time()
+    for path in made:
+        print(path.resolve(), flush=True)
+        print(f"  took {time.time() - began:.0f} s{about(path)}", file=sys.stderr)
         began = time.time()
-        for path in make(connection, args.prompt, folder, args.size, args.count, args.seed):
-            print(path.resolve(), flush=True)
-            print(f"  took {time.time() - began:.0f} s", file=sys.stderr)
-            began = time.time()
-        if shutil.which("wslpath"):
-            windows = subprocess.run(["wslpath", "-w", folder.resolve()], capture_output=True, text=True)
-            print(f"In Windows: {windows.stdout.strip()}", file=sys.stderr)
-    except (ValueError, RuntimeError) as error:
-        sys.exit(f"ai: {error}")
-    return 0
+    if shutil.which("wslpath"):
+        windows = subprocess.run(["wslpath", "-w", folder.resolve()], capture_output=True, text=True)
+        print(f"In Windows: {windows.stdout.strip()}", file=sys.stderr)
 
 
 def _settings(changes: list[str]) -> dict[str, Any]:
@@ -202,7 +261,7 @@ def _settings(changes: list[str]) -> dict[str, Any]:
         name, equals, value = change.partition("=")
         if not name or not equals:
             raise ValueError(f"--set {change}: write it as <name>=<value>")
-        if name in ("model", "prompt", "size", "seed"):
+        if name in ("model", "prompt", "size", "seed", "input"):
             raise ValueError(f"--set can't change the {name}: it has its own place (see `ai help`)")
         try:
             settings[name] = yaml.safe_load(value)
@@ -251,7 +310,8 @@ def _models(catalog: dict[str, Any]) -> str:
         if "serve" in model:
             found["ec2"] = f" ({ec2.price(name, model['serve'])})"
         line = f"  {name:{width}} {', '.join(place + cost for place, cost in found.items())}"
-        lines.append(line + ("  makes pictures" if makes_images(catalog, name) else ""))
+        made = {"images": "  makes pictures", "speech": "  speaks"}.get(makes(catalog, name), "")
+        lines.append(line + made)
     return "\n".join(lines)
 
 

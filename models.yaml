@@ -25,6 +25,9 @@ server_image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654
 #   ids      what each backend that has it calls it. The first is used when --on isn't given. One with
 #            `serve` is also on ec2, and on local if this computer has a big enough GPU
 #   context  the most tokens it can take per request
+#   makes    images or speech, if it doesn't write text
+#   settings what to send with every request for an image or speech
+#   voice    for speech: how to put a description of the voice in the text, if that's how it's told
 # and for one we can run on a GPU of our own:
 #   source   where it comes from, at an exact version: a Hugging Face model@commit
 #   saved    keep our own copy, for a model that might be withdrawn (servers/models.sh save
@@ -79,6 +82,24 @@ models:
       # doesn't start the server by itself.
       image: vllm/vllm-omni:v0.34.0@sha256:9ebe23bf849e2cc2c0d474db6fbb964ca81ba0cee912b8c21b4bd38b5d1c0791
       command: [vllm, serve]
+      options: [--omni]
+  # Speaks: ai speech
+  voxcpm2:
+    makes: speech
+    voice: "({voice}){text}" # how it's told what the voice should be like
+    source: openbmb/VoxCPM2@7936080b41163874f38610f46f438e2c0757f9fd
+    serve:
+      gpu_memory: 24
+      image: vllm/vllm-omni:v0.34.0@sha256:9ebe23bf849e2cc2c0d474db6fbb964ca81ba0cee912b8c21b4bd38b5d1c0791
+      # The image leaves out the makers' own code. The date fixes the versions of what that needs.
+      command:
+        - sh
+        - -c
+        - >-
+          uv pip install --system --no-deps voxcpm==2.0.3 &&
+          uv pip install --system --exclude-newer 2026-12-15 librosa wetext &&
+          exec vllm serve "$@"
+        - serve
       options: [--omni]
   # Large open models, for real coding work: too big to run at home, but any host can serve them.
   kimi-k3.1:
