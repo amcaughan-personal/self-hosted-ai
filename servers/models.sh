@@ -38,6 +38,7 @@ save_command() { # <name>
   local storage source
   read -r storage source < <(awk -v name="$1" '$1 == name { print $2, $3 }' "$here/saved-models.txt") ||
     fail "$1 isn't in saved-models.txt"
+  [ "$storage" != - ] || fail "$1 is marked as not copied in saved-models.txt"
   printf 'python3 /opt/save_model.py %s s3://%s/%s' "$source" "$bucket" "$1"
   [ "$storage" != frozen ] || printf ' --frozen'
 }
@@ -91,6 +92,7 @@ save() { # <name>...
 list() {
   local model storage saved
   while read -r model storage _; do
+    [ "$storage" != - ] || continue
     # shellcheck disable=SC2016 # the backquotes are part of AWS's query language
     saved=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "$model/SAVED.json" --query 'length(Contents || `[]`)')
     [ "$saved" = 1 ] && saved=saved || saved="not saved, or not finished"

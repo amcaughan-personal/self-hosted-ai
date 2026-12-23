@@ -18,12 +18,16 @@ class Connection:
     backend: str
     base_url: str
     model_id: str  # what the backend calls it
-    context: int  # tokens
+    context: int  # tokens; 0 for a model that makes images
     api_key: str = field(repr=False)
 
 
 def load_catalog(path: Path) -> dict[str, Any]:
     return yaml.safe_load(path.read_text())
+
+
+def makes_images(catalog: dict[str, Any], model: str) -> bool:
+    return catalog["models"].get(model, {}).get("makes") == "images"
 
 
 def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> Connection:
@@ -38,7 +42,7 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
     if backend not in backends:
         raise ValueError(f"no backend {backend!r} in models.yaml (have: {', '.join(backends)})")
     entry = backends[backend]
-    context = models[model]["context"]
+    context = models[model].get("context", 0)
     return Connection(
         model=model,
         backend=backend,

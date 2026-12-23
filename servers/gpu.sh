@@ -15,6 +15,7 @@
 #   gpt-oss-20b    about $0.80 an hour
 #   qwen3.8-27b    about $1.86 an hour
 #   qwen4-35b      about $2.24 an hour
+#   z-image-turbo  about $1.86 an hour; makes images: ... up z-image-turbo -- image "a red fox"
 #
 # It's deleted at the deadline, or after 30 minutes without use, even if this computer is off.
 set -euo pipefail
@@ -33,7 +34,7 @@ fail() {
 }
 
 usage() {
-  sed -n '2,20s/^# \{0,1\}//p' "$0"
+  sed -n '2,21s/^# \{0,1\}//p' "$0"
   exit 2
 }
 
@@ -41,6 +42,7 @@ machine_for() { # <model>
   case "$1" in
     gpt-oss-20b) echo g6.xlarge ;;    # 24 GB GPU
     qwen3.8-27b) echo g6e.xlarge ;;   # 48 GB GPU
+    z-image-turbo) echo g6e.xlarge ;; # 48 GB GPU
     qwen4-35b) echo g6e.2xlarge ;;    # 48 GB GPU, 64 GB of memory
     *) return 1 ;;
   esac
@@ -216,7 +218,7 @@ connect() { # [<agent>...]
   if [ $# -gt 0 ]; then
     ai "$@" --model "$model" --on gpu
   else
-    echo "Ready. In another terminal: ai opencode --model $model --on gpu"
+    echo "Ready, for ai in another terminal: --model $model --on gpu"
     echo "Ctrl-C disconnects, but leaves the machine running."
     wait "$tunnel"
   fi

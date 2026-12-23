@@ -37,6 +37,11 @@ models:
     context: 128000
     ids:
       gpu: qwen3.8-27b
+  # Makes pictures: ai image
+  z-image-turbo:
+    makes: images
+    ids:
+      gpu: z-image-turbo
   # Large open models, for real coding work: too big to run at home, but any host can serve them.
   kimi-k3.1:
     context: 128000

@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from connect.agents import launch
-from connect.catalog import load_catalog, resolve
+from connect.catalog import load_catalog, makes_images, resolve
 from connect.drill import connections, drill, find_tasks
+from connect.image import make
 
 REPO = Path(__file__).parents[3]
 
@@ -19,6 +20,7 @@ ai: start any AI agent on any model, wherever the model runs.
 Usage:
   ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
   ai models        list the models, and the backends each is on
+  ai image <what>  make a picture, and save it in the folder you're in
   ai drill         run the same checked tasks on every model and backend, and compare
   ai help          show this
 
@@ -37,6 +39,14 @@ Examples:
   ai opencode --model kimi-k3.1 --continue               carry on with the last session
   ai opencode run "explain this repo" --model glm-5      ask one thing and exit
   ai run-task tasks/hello --model gpt-oss-20b --on laptop --workspace ./work/hello
+
+Images:
+  ai image "a red fox in snow" [--model <name>] [--on <backend>]
+    --out <folder>        save it somewhere else
+    --count <n>           make several
+    --size <w>x<h>        default: 1024x1024
+    --seed <n>            the same seed, prompt and model make the same picture again. Each
+                          file's name ends with its seed
 
 The drill:
   ai drill [task...] [--model <name>] [--on <backend>]    default: every task, everywhere
@@ -79,11 +89,15 @@ def main() -> None:
         return
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
+    if command[0] == "image":
+        sys.exit(_image(catalog, args.model, args.on, command[1:]))
     if not args.model:
         if command[-1] in ("-h", "--help", "--version"):
             _run(command, {})
         sys.exit(f"ai: which model? Add --model <name>:\n{_models(catalog)}")
 
+    if makes_images(catalog, args.model):
+        sys.exit(f'ai: {args.model} makes images: ai image "..." --model {args.model}')
     try:
         command, env = launch(command, resolve(catalog, args.model, args.on))
     except (ValueError, RuntimeError) as error:
@@ -96,6 +110,26 @@ def _run(command: list[str], env: dict[str, str]) -> NoReturn:
         os.execvpe(command[0], command, os.environ | env)
     except FileNotFoundError:
         sys.exit(f"ai: {command[0]} isn't installed (`ai help` says how to use ai)")
+
+
+def _image(catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="ai image", usage='ai image "<what>" [options] (see `ai help`)')
+    parser.add_argument("prompt")
+    parser.add_argument("--out", type=Path, default=Path())
+    parser.add_argument("--count", type=int, default=1)
+    parser.add_argument("--size", default="1024x1024")
+    parser.add_argument("--seed", type=int)
+    args = parser.parse_args(arguments)
+    model = model or next(name for name in catalog["models"] if makes_images(catalog, name))
+    if not makes_images(catalog, model):
+        sys.exit(f"ai: {model} doesn't make images")
+    try:
+        connection = resolve(catalog, model, backend)
+        for path in make(connection, args.prompt, args.out, args.size, args.count, args.seed):
+            print(path)
+    except (ValueError, RuntimeError) as error:
+        sys.exit(f"ai: {error}")
+    return 0
 
 
 def _drill(catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str]) -> int:
