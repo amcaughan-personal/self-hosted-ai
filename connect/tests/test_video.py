@@ -1,9 +1,11 @@
+import base64
 import io
 import json
 import struct
 from email import message_from_bytes
 
 import pytest
+from PIL import Image
 
 from connect import __main__ as cli
 from connect import files, video
@@ -179,7 +181,7 @@ def with_rules(folder):
 def test_a_text_model_writes_the_prompt(server, tmp_path, inner):
     asked, replies = server
     picture = tmp_path / "fox.png"
-    picture.write_bytes(png(500, 500))
+    Image.new("RGBA", (3000, 1500)).save(picture)
     answer = f"<think>{{</think>```json\n{json.dumps({'refined_prompt': inner})}\n```"
     replies += [says("I'd rather not"), says(answer), job("completed"), MP4]
     arguments = ["a fox", "--from", str(picture), "--seconds", "3", "--seed", "7"]
@@ -188,7 +190,9 @@ def test_a_text_model_writes_the_prompt(server, tmp_path, inner):
     sent = json.loads(asked[1].data)
     assert (sent["model"], sent["messages"][0]["content"]) == ("t1", "the rules")
     image, text = sent["messages"][1]["content"]
-    assert image["image_url"]["url"].startswith("data:image/png;base64,")
+    kind, seen = image["image_url"]["url"].split(",")
+    assert kind == "data:image/jpeg;base64"
+    assert Image.open(io.BytesIO(base64.b64decode(seen))).size == (1024, 512)
     assert json.loads(text["text"]) == {"original_prompt": "a fox", "duration_sec": 3}
     assert fields(asked[2])["prompt"] == b'{"events":[1]}'
     assert fields(asked[2])["num_frames"] == b"73"
