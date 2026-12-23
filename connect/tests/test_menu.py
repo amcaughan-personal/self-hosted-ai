@@ -98,7 +98,7 @@ def test_the_menu_needs_a_terminal(monkeypatch):
 
 
 def test_beginning_with_a_picture(tmp_path):
-    for age, name in enumerate(["old", "new"]):
+    for age, name in enumerate(["oldest", "old", "new"]):
         picture = tmp_path / "painter" / f"{name}.png"
         picture.parent.mkdir(exist_ok=True)
         picture.touch()
@@ -115,9 +115,12 @@ def test_beginning_with_a_picture(tmp_path):
     assert shown.index("painter/new.png") < shown.index("painter/old.png")
     chosen, _ = press(*animate, UP, ENTER, f"{folder}/old.png\r", "it runs\r", output=tmp_path)
     assert chosen == animated(folder / "old.png")
-    # A picture that isn't there: back to the first list, then leave.
-    chosen, shown = press(*animate, UP, ENTER, "/no.png\r", "q", output=tmp_path)
-    assert (chosen, "no picture at /no.png" in shown) == ("[]", True)
+    assert "oldest.png" not in shown  # only the last two
+    # A picture that isn't there is asked for again. Nothing at all goes back to the first list.
+    typed = ["/no.png\r", f"{folder}/oldest.png\r", "it runs\r"]
+    chosen, shown = press(*animate, UP, ENTER, *typed, output=tmp_path)
+    assert (chosen, "no picture at /no.png" in shown) == (animated(folder / "oldest.png"), True)
+    assert press(*animate, UP, ENTER, "\r", "q", output=tmp_path)[0] == "[]"
 
 
 def test_whats_running_is_offered_first():

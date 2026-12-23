@@ -93,15 +93,16 @@ def _make(
 def begin_with(output: Path, needs: str) -> Path | None:
     """A picture or a recording: one made lately, or wherever the user says. None to go back."""
     made = [path for path in output.glob("*/*") if path.suffix in ENDINGS[needs]]
-    recent = sorted(made, key=lambda path: path.stat().st_mtime, reverse=True)[:8]
+    recent = sorted(made, key=lambda path: path.stat().st_mtime, reverse=True)[:2]
     choices = [f"{path.parent.name}/{path.name}" for path in recent]
     row = pick(f"Which {needs}?", [*choices, "Another: type where it is"])
     if row is None or row < len(recent):
         return None if row is None else recent[row]
-    path = Path(input("Where is it?\n> ").strip().strip("'\"")).expanduser()
-    if path.is_file():
-        return path
-    print(f"There's no {needs} at {path}\n", file=sys.stderr)
+    while typed := input("Where is it?\n> ").strip().strip("'\""):
+        path = Path(typed).expanduser()
+        if path.is_file():
+            return path
+        print(f"There's no {needs} at {path}", file=sys.stderr)
     return None
 
 
