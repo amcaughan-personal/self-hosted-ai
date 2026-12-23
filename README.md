@@ -272,13 +272,13 @@ It can't be forgotten about. Whichever comes first deletes it:
 It has no open ports. The connection is an AWS Session Manager tunnel, which needs an AWS session
 and [its plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 
-Nothing on the machine is kept, so each one starts by fetching the model. It uses our saved copy
-(below) if the bucket has a complete one, and otherwise downloads the exact version in `model.toml`
-from Hugging Face.
+Nothing on the machine is kept, so each one starts by fetching the model. `sources` in
+`config.toml` lists where to look, in order: our saved copies (below), then Hugging Face. The first that has
+the exact version in `model.toml` is used, so one that's down, or has dropped the model, is passed over.
 
 `servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
-its own NVIDIA GPU, `ai local` runs it. It downloads the model, or uses a folder that already holds
-it: `MODEL_DIR=<folder> ai local up <model>`.
+its own NVIDIA GPU, `ai local` runs it. It looks in the
+same list, which can also have a folder of your own (below).
 
 ## Saved models
 
@@ -296,7 +296,14 @@ matches its publisher's checksum. Models too big to run here can be
 hours and costs extra, and it's billed for at least 180 days even if deleted sooner.
 
 For a copy that doesn't depend on AWS either, on an external drive:
-`servers/save_model.py <its source> /mnt/drive/<name>`. It needs only Python.
+`servers/save_model.py <its source> /mnt/drive/<name>`. It needs only Python. To have this computer look there
+first, list the drive in `~/.config/ai/config.toml`:
+
+```toml
+sources = ["/mnt/drive", "hugging-face"]
+```
+
+It saves the servers too, from their `source` under `archive` in `config.toml`.
 
 ## Adding things
 

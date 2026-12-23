@@ -11,8 +11,9 @@ NOT_SENT = (".gitignore", "model.toml", "prompt.md")  # they aren't for the serv
 
 
 def serving(catalog: dict[str, Any], name: str) -> str:
-    """As Bash variables: the model's `source`, the `options` to add to its server's command, and
-    `files`, the folder with its Dockerfile. All in one text, to send to a rented machine."""
+    """As Bash variables: the model's `source`, the `sources` to look for it in, the `options` to add to
+    its server's command, and `files`, the folder with its Dockerfile. All in one text, to send to a
+    rented machine."""
     entry = catalog["models"].get(name)
     if not entry or "serve" not in entry:
         own = ", ".join(n for n, model in catalog["models"].items() if "serve" in model)
@@ -32,6 +33,7 @@ def serving(catalog: dict[str, Any], name: str) -> str:
     return "\n".join(
         [
             f"source={shlex.quote(entry['source'])}",
+            f"sources=({shlex.join(catalog.get('sources', ['hugging-face']))})",
             f"options=({shlex.join(options)})",
             f"files={base64.b64encode(packed.getvalue()).decode()}",
         ]

@@ -1,6 +1,15 @@
 # Where models can run. Each model has a folder in models/. `ai <agent> --model <name> --on <backend>`
 # joins the two (connect/); agents and tasks never name either.
 
+# Where to look for a model's files, in this order. The first that has the exact version is used, so a
+# place that's down or has dropped a model is passed over.
+#   "s3://<bucket>"  copies made by servers/models.sh. Only machines rented from AWS look there: copying out
+#                    of AWS costs money. {account} is your AWS account's number
+#   "<folder>"       copies made by servers/save_model.py, such as on an external drive. Only this computer
+#                    looks there
+#   "hugging-face"   where they're published
+sources = ["s3://self-hosted-ai-models-{account}", "hugging-face"]
+
 # A place that serves models: anything that speaks the OpenAI chat API.
 #   base_url  where it is
 #   key       how to get its API key, if it needs one: { env = "<variable>" }, or { bedrock = "<region>" }
