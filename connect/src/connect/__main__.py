@@ -15,8 +15,8 @@ import yaml
 from connect.agents import launch
 from connect.catalog import load_catalog, makes_images, resolve
 from connect.drill import connections, drill, find_tasks
-from connect.gpu import main as gpu
-from connect.gpu import price
+from connect.ec2 import main as ec2
+from connect.ec2 import price
 from connect.image import make
 from connect.serving import saved, serving
 
@@ -29,7 +29,7 @@ Usage:
   ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
   ai models        list the models, and the backends each is on
   ai image <what>  make a picture, and save it in the folder you're in
-  ai gpu           rent a GPU machine for one of our own models: `ai gpu help`
+  ai ec2           rent a GPU machine for one of our own models: `ai ec2 help`
   ai drill         run the same checked tasks on every model and backend, and compare
   ai help          show this
 
@@ -75,7 +75,7 @@ Backends:
 If it doesn't work:
   "No AWS credentials", or an expired key    sign in to AWS again, then rerun
   can't connect to the local backend         start its server: servers/ollama.sh up
-  can't connect to the gpu backend           rent a machine: ai gpu up <model> (from $0.80 an hour)
+  can't connect to the ec2 backend           rent a machine: ai ec2 up <model> (from $0.80 an hour)
 
 Models and backends are defined in {path},
 plus your own in ~/.config/ai/config.yaml. Set MODELS_FILE to use one other file instead.
@@ -91,8 +91,8 @@ def main() -> None:
         path, own = Path(os.environ["MODELS_FILE"]), None
     catalog = load_catalog(path, own)
     output = Path(catalog.get("output", "~/ai-output")).expanduser()
-    if sys.argv[1:2] == ["gpu"]:  # before anything else reads its arguments: some are an agent's
-        sys.exit(gpu(catalog, sys.argv[2:]))
+    if sys.argv[1:2] == ["ec2"]:  # before anything else reads its arguments: some are an agent's
+        sys.exit(ec2(catalog, sys.argv[2:]))
 
     # No abbreviations and no built-in --help, so that agents get their own options untouched.
     parser = argparse.ArgumentParser(prog="ai", usage=argparse.SUPPRESS, allow_abbrev=False, add_help=False)
@@ -230,7 +230,7 @@ def _models(catalog: dict[str, Any]) -> str:
     lines = []
     for name, model in catalog["models"].items():
         line = f"  {name:{width}} {', '.join(model['ids'])}"
-        if "gpu" in model["ids"] and "serve" in model:
+        if "ec2" in model["ids"] and "serve" in model:
             line += f" ({price(name, model['serve'])})"
         lines.append(line + ("  makes pictures" if makes_images(catalog, name) else ""))
     return "\n".join(lines)

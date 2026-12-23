@@ -43,14 +43,14 @@ This also needs AWS's
 once. Then, from your project's folder:
 
 ```bash
-ai gpu up qwen3.8-27b -- opencode
+ai ec2 up qwen3.8-27b -- opencode
 ```
 
 Wait about 10 minutes and OpenCode opens. **It costs money until the machine is deleted**, so when
 you're done:
 
 ```bash
-ai gpu down
+ai ec2 down
 ```
 
 If you forget, it deletes itself after 30 minutes without use, or 4 hours at most.
@@ -60,7 +60,7 @@ If you forget, it deletes itself after 30 minutes without use, or 4 hours at mos
 Start the machine once, and leave this open:
 
 ```bash
-ai gpu up z-image-turbo
+ai ec2 up z-image-turbo
 ```
 
 When it says it's ready, open another terminal and ask for as many as you like. Each takes a few
@@ -82,7 +82,7 @@ To save them somewhere else every time, put this in `~/.config/ai/config.yaml`. 
 output: ~/Pictures/ai
 ```
 
-When you're finished, `ai gpu down`, as above.
+When you're finished, `ai ec2 down`, as above.
 
 ### If something goes wrong
 
@@ -90,8 +90,8 @@ When you're finished, `ai gpu down`, as above.
 |---|---|
 | `Unable to locate credentials`, or an expired token | Sign in to AWS again: `aws sso login` |
 | `command not found: ai` | Open a new terminal. If it still happens, repeat the setup |
-| `nothing answers at http://localhost:8000` | The GPU machine isn't running or isn't ready: `ai gpu status` |
-| You're not sure whether you're paying for a machine | `ai gpu status` |
+| `nothing answers at http://localhost:8000` | The GPU machine isn't running or isn't ready: `ai ec2 status` |
+| You're not sure whether you're paying for a machine | `ai ec2 status` |
 | `AWS has no free ... right now` | Try again later, or another model |
 
 `ai help` lists everything else. The rest of this page explains how it works.
@@ -130,7 +130,7 @@ What this gives up: features only one vendor's own API has, such as some kinds o
 - **This computer** (`local`): `servers/ollama.sh up` runs [Ollama](https://ollama.com) in Docker.
   On a CPU, a small task takes seconds, but a coding agent takes minutes per change: it sends about 10,000
   tokens of instructions before your question.
-- **A rented GPU:** `ai gpu up <model>`; see below.
+- **A rented GPU:** `ai ec2 up <model>`; see below.
 
 ## The rented GPU
 
@@ -138,7 +138,7 @@ One command rents an AWS machine with a GPU, loads a model on it, and opens Open
 folder you're in, using that model:
 
 ```bash
-ai gpu up qwen3.8-27b -- opencode
+ai ec2 up qwen3.8-27b -- opencode
 ```
 
 | Model | Machine | About |
@@ -151,13 +151,13 @@ ai gpu up qwen3.8-27b -- opencode
 It takes about 10 minutes to be ready. Closing OpenCode leaves the machine running:
 
 ```bash
-ai gpu connect -- opencode     # carry on
-ai gpu extend 3                # 3 more hours, up to 12 from now
-ai gpu down                    # delete it now
+ai ec2 connect -- opencode     # carry on
+ai ec2 extend 3                # 3 more hours, up to 12 from now
+ai ec2 down                    # delete it now
 ```
 
 Without `-- opencode` it only connects, and any agent can use it from another terminal
-(`ai <agent> --model <model> --on gpu`).
+(`ai <agent> --model <model> --on ec2`).
 
 It can't be forgotten about. Whichever comes first deletes it:
 
@@ -173,8 +173,8 @@ Nothing on the machine is kept, so each one starts by fetching the model. It use
 from Hugging Face.
 
 `servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
-its own NVIDIA GPU, run it directly: it's the same `gpu` backend. It downloads the model, or uses a
-folder that already holds it: `MODEL_DIR=<folder> servers/vllm.sh up <model>`.
+its own NVIDIA GPU, run it directly. It answers at the same address as a rented one, so use
+`--on ec2` there too. It downloads the model, or uses a folder that already holds it: `MODEL_DIR=<folder> servers/vllm.sh up <model>`.
 
 ## Saved models
 
@@ -215,11 +215,11 @@ it on Bedrock yet.
 **A model for the rented GPU** also needs, in the same entry:
 
 1. Its `source`, at an exact version.
-2. Under `serve`, the GPU memory it needs. `ai gpu` picks the cheapest machine that has it.
+2. Under `serve`, the GPU memory it needs. `ai ec2` picks the cheapest machine that has it.
 3. Also under `serve`, the options its makers give for vLLM. Read their page rather than copying
    another model's options. If it needs another server image, check what command that image starts.
 
-Then start it once for real: `ai gpu up <model>`, then `ai drill --model <model> --on gpu`, or
+Then start it once for real: `ai ec2 up <model>`, then `ai drill --model <model> --on ec2`, or
 `ai image` if it makes pictures. The tests here can't tell whether a model starts.
 
 If you change the machine itself (`infra/terragrunt/modules/gpu-machine`), also ask AWS whether it
@@ -308,11 +308,11 @@ permission to invoke the models.
 models.yaml    the backends, and everything about each model
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
-servers/       model servers to run yourself: ollama.sh (the `local` backend), vllm.sh (`gpu`), which
-               `ai gpu` runs on a rented machine. models.sh keeps copies of models
+servers/       model servers to run yourself: ollama.sh (the `local` backend), vllm.sh (`ec2`), which
+               `ai ec2` runs on a rented machine. models.sh keeps copies of models
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/gpu: what a rented GPU
-               machine starts from (its settings and roles; the machine itself is `ai gpu`'s).
+               machine starts from (its settings and roles; the machine itself is `ai ec2`'s).
                live/models: the bucket of saved models
 ```
 
@@ -324,7 +324,7 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this computer and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
    per run.
-3. **A rented GPU.** Done: `ai gpu`, for text and pictures. Still to come: offering to rent one when
+3. **A rented GPU.** Done: `ai ec2`, for text and pictures. Still to come: offering to rent one when
    `ai` needs it, one command that tests a new model, sound and video, and bigger models on bigger
    machines.
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on

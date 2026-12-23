@@ -1,4 +1,4 @@
-"""`ai gpu`: the `gpu` backend on a rented AWS machine, serving one model with servers/vllm.sh.
+"""`ai ec2`: the `ec2` backend on a rented AWS machine, serving one model with servers/vllm.sh.
 
 It has no open ports: a Session Manager tunnel makes it the backend's address in models.yaml.
 No machine may be left without a deadline, a timer in AWS that deletes it whatever happens here.
@@ -33,21 +33,21 @@ TIMER = f"{NAME}-stop"  # and the role that the timer uses
 MAX_HOURS = 12
 
 HELP = f"""\
-ai gpu: rent an AWS machine with a GPU, to run one of our own models.
+ai ec2: rent an AWS machine with a GPU, to run one of our own models.
 
 Usage:
-  ai gpu up <model> [--hours <n>] [-- <agent>...]
+  ai ec2 up <model> [--hours <n>] [-- <agent>...]
                           rent one for at most n hours (default 4) and connect. With an agent, start
                           it on the model, in this folder, once it's ready
-  ai gpu connect [-- <agent>...]    connect again to the one that's running
-  ai gpu extend <n>       n more hours, up to {MAX_HOURS} from now
-  ai gpu status           is one running, and until when?
-  ai gpu shell            a terminal on the machine
-  ai gpu down             delete it now
+  ai ec2 connect [-- <agent>...]    connect again to the one that's running
+  ai ec2 extend <n>       n more hours, up to {MAX_HOURS} from now
+  ai ec2 status           is one running, and until when?
+  ai ec2 shell            a terminal on the machine
+  ai ec2 down             delete it now
 
 Examples:
-  ai gpu up qwen3.8-27b -- opencode
-  ai gpu up z-image-turbo --hours 2       then, in another terminal, as often as you like:
+  ai ec2 up qwen3.8-27b -- opencode
+  ai ec2 up z-image-turbo --hours 2       then, in another terminal, as often as you like:
                                           ai image "a red fox"
 
 It picks the cheapest machine that can run the model, and says what it costs. The machine is
@@ -55,7 +55,7 @@ deleted at its deadline, or after 30 minutes without use, even if this computer 
 """
 
 
-class GpuError(RuntimeError):
+class Ec2Error(RuntimeError):
     pass
 
 
@@ -94,13 +94,13 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
         print(HELP, end="")
         return 0 if arguments else 2
 
-    parser = argparse.ArgumentParser(prog="ai gpu", usage="ai gpu <command> (see `ai gpu help`)")
+    parser = argparse.ArgumentParser(prog="ai ec2", usage="ai ec2 <command> (see `ai ec2 help`)")
     commands = parser.add_subparsers(dest="command", required=True)
-    up = commands.add_parser("up", usage="ai gpu up <model> [--hours <n>] [-- <agent>...]")
+    up = commands.add_parser("up", usage="ai ec2 up <model> [--hours <n>] [-- <agent>...]")
     up.add_argument("model")
     up.add_argument("--hours", type=_hours, default=4)
-    commands.add_parser("connect", usage="ai gpu connect [-- <agent>...]")
-    commands.add_parser("extend", usage="ai gpu extend <hours>").add_argument("hours", type=_hours)
+    commands.add_parser("connect", usage="ai ec2 connect [-- <agent>...]")
+    commands.add_parser("extend", usage="ai ec2 extend <hours>").add_argument("hours", type=_hours)
     for name in ("status", "shell", "down"):
         commands.add_parser(name)
     args = parser.parse_args(arguments)
@@ -110,7 +110,7 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
     # A closed terminal or a `kill` ends this like any error, so that everything is still cleaned up.
     for stop in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(stop, lambda *_: sys.exit(1))
-    address = catalog["backends"]["gpu"]["base_url"]
+    address = catalog["backends"]["ec2"]["base_url"]
     try:
         match args.command:
             case "up":
@@ -133,8 +133,8 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
                 os.execvpe("aws", command, _environment())
             case "down":
                 _delete(_need_machine())
-    except (GpuError, ValueError) as error:
-        print(f"ai gpu: {error}", file=sys.stderr)
+    except (Ec2Error, ValueError) as error:
+        print(f"ai ec2: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
@@ -160,15 +160,15 @@ def _aws(*arguments: str) -> str:
             ["aws", *arguments], env=_environment(), stdin=subprocess.DEVNULL, capture_output=True, text=True
         )
     except FileNotFoundError:
-        raise GpuError("this needs the AWS CLI: see Start here in the README") from None
+        raise Ec2Error("this needs the AWS CLI: see Start here in the README") from None
     if result.returncode:
-        raise GpuError(result.stderr.strip() or f"aws {arguments[0]} {arguments[1]} failed")
+        raise Ec2Error(result.stderr.strip() or f"aws {arguments[0]} {arguments[1]} failed")
     return result.stdout.strip()
 
 
 def _need_plugin() -> None:
     if not shutil.which("session-manager-plugin"):
-        raise GpuError(
+        raise Ec2Error(
             "the tunnel needs AWS's Session Manager plugin: https://docs.aws.amazon.com/systems-manager"
             "/latest/userguide/session-manager-working-with-install-plugin.html"
         )
@@ -188,7 +188,7 @@ def _find_machine() -> Machine | None:
 def _need_machine() -> Machine:
     if machine := _find_machine():
         return machine
-    raise GpuError("no GPU machine is running")
+    raise Ec2Error("no GPU machine is running")
 
 
 # --- Its deadline
@@ -205,7 +205,7 @@ def _deadline(machine: Machine) -> float | None:
         return None  # one left over from an earlier machine
     at = re.match(r"at\((.*?)\)", timer)
     if not at:
-        raise GpuError(f"can't read the timer {TIMER}: {timer}")
+        raise Ec2Error(f"can't read the timer {TIMER}: {timer}")
     return datetime.fromisoformat(at[1]).replace(tzinfo=UTC).timestamp()
 
 
@@ -240,7 +240,7 @@ def _extend(machine: Machine, hours: int) -> None:
     now = time.time()
     deadline = (_deadline(machine) or now) + hours * 3600
     if deadline > now + MAX_HOURS * 3600:
-        raise GpuError(f"that's more than {MAX_HOURS} hours from now")
+        raise Ec2Error(f"that's more than {MAX_HOURS} hours from now")
     print(f"{hours} more h: at most {_dollars(machine.type, hours)} more.")
     _set_deadline(machine, deadline)
 
@@ -256,9 +256,9 @@ def _status(address: str) -> None:
         if _ready(address, machine.model):
             print(f"Connected: {address}")
         else:
-            print("Not connected from here, or still loading: ai gpu connect")
+            print("Not connected from here, or still loading: ai ec2 connect")
     else:
-        raise GpuError(f"{machine.id} is running WITHOUT a deadline: use extend or down")
+        raise Ec2Error(f"{machine.id} is running WITHOUT a deadline: use extend or down")
 
 
 # --- Starting and deleting it
@@ -268,14 +268,14 @@ def _size_for(model: str, needs: dict[str, Any]) -> Size:
     for size in SIZES:
         if size.gpu_memory >= needs["gpu_memory"] and size.memory >= needs.get("memory", 0):
             return size
-    raise GpuError(f"{model} needs a bigger machine than any listed in gpu.py")
+    raise Ec2Error(f"{model} needs a bigger machine than any listed in ec2.py")
 
 
 def _dollars(machine_type: str, hours: float) -> str:
     for size in SIZES:
         if size.type == machine_type:
             return f"${hours * size.cents / 100:.2f}"
-    raise GpuError(f"no price for {machine_type}")
+    raise Ec2Error(f"no price for {machine_type}")
 
 
 def price(model: str, needs: dict[str, Any]) -> str:
@@ -288,12 +288,12 @@ def _boot_script(model: str, container: str) -> str:
     lines = ["#!/bin/bash", f"model={model} bucket=self-hosted-ai-models-{account}"]
     for name, content in files.items():
         lines += [f"cat >/opt/{name} <<'END_OF_FILE'", content, "END_OF_FILE"]
-    return "\n".join([*lines, (SERVERS / "gpu-boot.sh").read_text()])
+    return "\n".join([*lines, (SERVERS / "ec2-boot.sh").read_text()])
 
 
 def _launch(model: str, size: Size, hours: int, boot_script: str) -> Machine:
     if running := _find_machine():
-        raise GpuError(
+        raise Ec2Error(
             f"one is already running ({running.id}, with {running.model}): use connect, extend or down"
         )
     print(f"Renting a {size.type} ({size.gpu_memory} GB GPU, {_dollars(size.type, 1)} an hour).", flush=True)
@@ -304,7 +304,7 @@ def _launch(model: str, size: Size, hours: int, boot_script: str) -> Machine:
         print(f" for {hours} h.", flush=True)
         _set_deadline(machine, time.time() + hours * 3600)
     except BaseException as error:
-        _delete_unprotected(machine, interrupted=not isinstance(error, GpuError))
+        _delete_unprotected(machine, interrupted=not isinstance(error, Ec2Error))
         raise
     return machine
 
@@ -331,17 +331,17 @@ def _start(model: str, size: Size, boot_script: str) -> Machine:
                     *("--query", "Instances[0].InstanceId", "--output", "text"),
                 )
                 return Machine(started, size.type, model, datetime.now(UTC).isoformat())
-            except GpuError as error:
+            except Ec2Error as error:
                 problem = str(error)
             # Each subnet is a different data centre: if one has no GPU free, another may.
             if "InsufficientInstanceCapacity" not in problem:
                 break
         if "InsufficientInstanceCapacity" in problem:
-            raise GpuError(f"AWS has no free {size.type} right now; try again later")
+            raise Ec2Error(f"AWS has no free {size.type} right now; try again later")
         # The last machine uses up the account's GPU allowance until AWS has finished deleting it.
         if "VcpuLimitExceeded" not in problem:
             break
-    raise GpuError(problem)
+    raise Ec2Error(problem)
 
 
 def _delete_unprotected(machine: Machine | None, interrupted: bool) -> None:
@@ -353,19 +353,19 @@ def _delete_unprotected(machine: Machine | None, interrupted: bool) -> None:
             if attempt:
                 time.sleep(5)
             if machine := machine or _find_machine():
-                print("ai gpu: that didn't finish, so deleting the machine", file=sys.stderr)
+                print("ai ec2: that didn't finish, so deleting the machine", file=sys.stderr)
                 _aws("ec2", "terminate-instances", "--instance-ids", machine.id)
                 return
-    except GpuError as error:
+    except Ec2Error as error:
         which = machine.id if machine else "any machine that was started"
-        print(f"ai gpu: COULDN'T DELETE {which}: check the AWS console. {error}", file=sys.stderr)
+        print(f"ai ec2: COULDN'T DELETE {which}: check the AWS console. {error}", file=sys.stderr)
 
 
 def _delete(machine: Machine) -> None:
     _aws("ec2", "terminate-instances", "--instance-ids", machine.id)
     print(f"Deleted {machine.id}. It ran {machine.model} for {machine.cost}.")
     # Its timer would only try to delete a machine that's gone, but there's no reason to keep it.
-    with contextlib.suppress(GpuError):
+    with contextlib.suppress(Ec2Error):
         _aws("scheduler", "delete-schedule", "--name", TIMER)
 
 
@@ -400,7 +400,7 @@ class Tunnel:
             time.sleep(5)
             try:
                 found = _find_machine()
-            except GpuError as error:
+            except Ec2Error as error:
                 self.ended = f"lost touch with AWS: {error}"
                 return
             if not found or found.id != self.machine.id:
@@ -456,26 +456,26 @@ def _connect(machine: Machine, address: str, agent: list[str], example: str) -> 
         print("Ctrl-C disconnects, but leaves the machine running.", flush=True)
         while not tunnel.ended:
             time.sleep(1)
-        raise GpuError(tunnel.ended)
+        raise Ec2Error(tunnel.ended)
     finally:
         tunnel.close()
         if tunnel.ended != "the machine has been deleted":
             rate = f"at {_dollars(machine.type, 1)} an hour"
             print(
-                f"Disconnected. {machine.id} is still running, {rate}: `ai gpu down` deletes it.", flush=True
+                f"Disconnected. {machine.id} is still running, {rate}: `ai ec2 down` deletes it.", flush=True
             )
 
 
 def _example(catalog: dict[str, Any], model: str) -> str:
     command = 'ai image "a red fox"' if makes_images(catalog, model) else "ai opencode"
-    return f"{command} --model {model} --on gpu"
+    return f"{command} --model {model} --on ec2"
 
 
 def _run_agent(agent: list[str], model: str) -> int:
     # Ctrl-C is for the agent. (A handler, unlike SIG_IGN, isn't passed on to it.)
     signal.signal(signal.SIGINT, lambda *_: None)
     return subprocess.run(
-        [sys.executable, "-m", "connect", *agent, "--model", model, "--on", "gpu"]
+        [sys.executable, "-m", "connect", *agent, "--model", model, "--on", "ec2"]
     ).returncode
 
 
@@ -483,18 +483,18 @@ def _wait_until_ready(tunnel: Tunnel, address: str) -> None:
     shown, unreachable, checks = "", 0, 0
     while not _ready(address, tunnel.machine.model):
         if tunnel.ended:
-            raise GpuError(tunnel.ended)
+            raise Ec2Error(tunnel.ended)
         if checks % 6 == 0:  # every 30 seconds
             stage = _stage(tunnel.machine)
             if stage and stage != shown:
                 print(f"{datetime.now():%H:%M} {stage}", flush=True)
                 shown = stage
             if stage.startswith("FAILED"):
-                raise GpuError("the model didn't start. To look: ai gpu shell. To delete it: ai gpu down")
+                raise Ec2Error("the model didn't start. To look: ai ec2 shell. To delete it: ai ec2 down")
             unreachable += stage == "model ready"
             if unreachable == 5:
-                raise GpuError(
-                    "the model is ready, but the tunnel isn't getting through. Try: ai gpu connect"
+                raise Ec2Error(
+                    "the model is ready, but the tunnel isn't getting through. Try: ai ec2 connect"
                 )
         checks += 1
         time.sleep(5)
@@ -509,12 +509,12 @@ def _ready(address: str, model: str) -> bool:
 
 
 def _stage(machine: Machine) -> str:
-    """What the machine last said it's doing: gpu-boot.sh's "stage:" lines, from AWS's copy of its
+    """What the machine last said it's doing: ec2-boot.sh's "stage:" lines, from AWS's copy of its
     console, which works without the tunnel."""
     query = ("--query", "Output", "--output", "text")
     try:
         console = _aws("ec2", "get-console-output", "--latest", "--instance-id", machine.id, *query)
-    except GpuError:
+    except Ec2Error:
         return ""
     stages = re.findall(r"stage: ([^\r\n]*)", console)
     return stages[-1].strip() if stages else ""

@@ -12,13 +12,13 @@ from connect.serving import saved, serving
 
 REPO = Path(__file__).parents[2]
 CATALOG = load_catalog(REPO / "models.yaml")
-OWN = [name for name, model in CATALOG["models"].items() if "gpu" in model["ids"]]
+OWN = [name for name, model in CATALOG["models"].items() if "ec2" in model["ids"]]
 
 
 @pytest.mark.parametrize("name", OWN)
 def test_every_gpu_model_says_how_to_run_it(name):
     model = CATALOG["models"][name]
-    assert model["ids"]["gpu"] == name  # what the server calls it
+    assert model["ids"]["ec2"] == name  # what the server calls it
     assert re.fullmatch(r"[^@]+/[^@]+@[0-9a-f]{40}", model["source"])
     assert re.search(r"@sha256:[0-9a-f]{64}$", model["serve"].get("image", CATALOG["server_image"]))
     assert "gpu_memory=" in serving(CATALOG, name)

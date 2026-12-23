@@ -14,8 +14,8 @@ from connect.drill import connections
 from connect.image import make
 
 CATALOG = {
-    "backends": {"gpu": {"base_url": "http://localhost:1/v1"}},
-    "models": {"painter": {"makes": "images", "settings": {"steps": 9}, "ids": {"gpu": "painter-v1"}}},
+    "backends": {"ec2": {"base_url": "http://localhost:1/v1"}},
+    "models": {"painter": {"makes": "images", "settings": {"steps": 9}, "ids": {"ec2": "painter-v1"}}},
 }
 
 

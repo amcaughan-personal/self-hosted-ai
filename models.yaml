@@ -14,9 +14,8 @@ backends:
   local:
     base_url: http://localhost:11434/v1
     context: 32768 # set in servers/ollama.sh
-  # vLLM on a rented GPU machine (ai gpu up <model>), or on this one's own GPU
-  # (servers/vllm.sh up <model>). It serves one model at a time.
-  gpu:
+  # vLLM on a machine with a GPU, rented from AWS: ai ec2 up <model>. It serves one model at a time.
+  ec2:
     base_url: http://localhost:8000/v1
 
 # The vLLM server that runs our own models, unless one names another image.
@@ -39,7 +38,7 @@ models:
     ids:
       bedrock: openai.gpt-oss-20b-1:0
       local: gpt-oss:20b
-      gpu: gpt-oss-20b
+      ec2: gpt-oss-20b
     source: openai/gpt-oss-20b@6cee5e81ee83917806bbde320786a8fb61efebee
     serve:
       gpu_memory: 24
@@ -48,7 +47,7 @@ models:
   qwen4-35b:
     context: 128000
     ids:
-      gpu: qwen4-35b
+      ec2: qwen4-35b
     source: Qwen/Qwen4-35B-A3B-FP8@96ea0a8503cae69ab63ba4710bce595e50d2998e
     saved: ready
     serve:
@@ -68,7 +67,7 @@ models:
   qwen3.8-27b:
     context: 128000
     ids:
-      gpu: qwen3.8-27b
+      ec2: qwen3.8-27b
     source: Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81
     serve:
       gpu_memory: 48
@@ -78,7 +77,7 @@ models:
     makes: images
     settings: {num_inference_steps: 9, guidance_scale: 0} # what its makers recommend
     ids:
-      gpu: z-image-turbo
+      ec2: z-image-turbo
     source: Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6
     serve:
       gpu_memory: 48 # 24 is only enough for pictures up to 1024x1024
