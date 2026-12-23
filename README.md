@@ -4,14 +4,78 @@ Use any AI agent with any model, wherever that model runs: Amazon Bedrock, a com
 laptop, or a GPU of your own. Switching is one flag. The point is to use whatever is best today
 without depending on any one AI company, model or machine.
 
+## Start here
+
+### Set up, once
+
+You need a Linux terminal (on Windows, WSL) with [git](https://git-scm.com),
+[mise](https://mise.jdx.dev/getting-started.html) and the
+[AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+Paste these in, one line at a time:
+
 ```bash
-ai opencode --model kimi-k3.1                   # a coding agent, on a large open model on Bedrock
-ai opencode --model gpt-oss-20b --on laptop     # the same agent, on a model on this machine
-ai run-task tasks/hello --model gpt-oss-20b --workspace ./work/hello     # one small batch task
-ai drill                                        # the same checked tasks everywhere, compared
-ai models                                       # what there is, and where
-ai help                                         # everything else
+git clone https://github.com/amcaughan-personal/self-hosted-ai ~/repos/self-hosted-ai
+cd ~/repos/self-hosted-ai
+mise install                              # the tools this uses
+mise use -g aqua:anomalyco/opencode@2.5.1 # OpenCode, the coding agent, in every folder
+mise exec -- uv tool install --editable ./connect    # the `ai` command
+mise exec -- uv tool install --editable ./runner     # the small agent that `ai drill` uses
 ```
+
+Check it worked: `ai models` should print a list. If it says "command not found", close the
+terminal and open a new one.
+
+### Use a coding agent
+
+Go to the folder of a project you want help with, sign in to AWS (`aws sso login`), then:
+
+```bash
+ai opencode --model kimi-k3.1
+```
+
+Type what you want in plain English and press Enter. To leave, press Ctrl-C. This one runs on
+Amazon Bedrock: nothing to start or stop, and you pay a little per question.
+
+### Use your own rented GPU
+
+This also needs AWS's
+[Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html),
+once. Then, from your project's folder:
+
+```bash
+~/repos/self-hosted-ai/servers/gpu.sh up qwen3.8-27b -- opencode
+```
+
+Wait about 10 minutes and OpenCode opens. **It costs money until the machine is deleted**, so when
+you're done:
+
+```bash
+~/repos/self-hosted-ai/servers/gpu.sh down
+```
+
+If you forget, it deletes itself after 30 minutes without use, or 4 hours at most.
+
+### Make a picture
+
+```bash
+~/repos/self-hosted-ai/servers/gpu.sh up z-image-turbo -- image "a red fox in snow"
+```
+
+The picture is saved in the folder you're in. The machine keeps running, so to make more, run
+`~/repos/self-hosted-ai/servers/gpu.sh connect -- image "something else"`. Then `gpu.sh down`, as
+above.
+
+### If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `Unable to locate credentials`, or an expired token | Sign in to AWS again: `aws sso login` |
+| `command not found: ai` | Open a new terminal. If it still happens, repeat the setup |
+| `nothing answers at http://localhost:8000` | The GPU machine isn't running or isn't ready: `servers/gpu.sh status` |
+| You're not sure whether you're paying for a machine | `servers/gpu.sh status` |
+| `AWS has no free ... right now` | Try again later, or another model |
+
+`ai help` lists everything else. The rest of this page explains how it works.
 
 ## How it fits together
 
@@ -38,16 +102,7 @@ Each part knows only the contract with the next, so any of them can be replaced:
 
 What this gives up: features only one vendor's own API has, such as some kinds of prompt caching.
 
-## Setup
-
-```bash
-mise install                              # OpenCode and uv, at the versions in .tool-versions
-uv tool install --editable ./connect      # the `ai` command
-uv tool install --editable ./runner       # the `run-task` agent
-```
-
-Then `ai` works from any folder. OpenCode is on the PATH inside this repo; for everywhere,
-`mise use -g aqua:anomalyco/opencode@<version>`.
+## Backends, in more detail
 
 - **Bedrock** needs an AWS session. `ai` turns it into a key that works only for Bedrock and lasts
   up to 12 hours (or until the session ends, if that's sooner): for a longer sitting, exit and
@@ -55,7 +110,7 @@ Then `ai` works from any folder. OpenCode is on the PATH inside this repo; for e
 - **This laptop:** `servers/ollama.sh up` runs [Ollama](https://ollama.com) in Docker. On a CPU,
   a small task takes seconds, but a coding agent takes minutes per change: it sends about 10,000
   tokens of instructions before your question.
-- **A rented GPU:** `servers/gpu.sh up`; see below.
+- **A rented GPU:** `servers/gpu.sh up <model>`; see below.
 
 ## The rented GPU
 
