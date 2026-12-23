@@ -2,8 +2,11 @@
 about: the best looking; about 47 minutes each
 makes: video
 default: true
+choices:
+  size: [1280x720, 720x1280, 832x480] # the last is about five times quicker
+  seconds: [2, 3, 5]
 settings: # what its makers use
-  size: 1280x720 # 832x480 is about five times quicker
+  size: 1280x720
   seconds: 5 # the longest it's made for
   fps: 16
   num_inference_steps: 40

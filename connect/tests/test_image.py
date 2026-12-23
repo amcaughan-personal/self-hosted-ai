@@ -101,14 +101,14 @@ def test_a_picture_can_be_changed(monkeypatch, tmp_path):
     painter = CATALOG["models"]["painter"]
     models = {
         "painter": painter,
-        "remixer": painter | {"from_picture": True},
-        "editor": painter | {"from_picture": "only", "ids": {"ec2": "editor-v1"}},
+        "remixer": painter | {"does": ["new", "redraw"]},
+        "editor": painter | {"does": ["change"], "ids": {"ec2": "editor-v1"}},
     }
     catalog = CATALOG | {"models": models}
     picture = tmp_path / "fox.png"
     picture.write_bytes(PNG)
     start = ["make it blue", "--from", str(picture)]
-    assert cli._image(catalog, None, None, start, tmp_path) == 0
+    assert cli._image(catalog, None, None, start, tmp_path)
     assert asked[0].selector == "/v1/images/edits"
     # The one made for it was chosen, and the server decides the size.
     assert b'name="model"\r\n\r\neditor-v1\r\n' in asked[0].data

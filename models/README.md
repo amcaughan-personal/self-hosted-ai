@@ -26,8 +26,12 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 - `ids`: what each backend that has it calls it. The first is used when `--on` isn't given. A model with
   `serve` is also on `ec2`, and on `local` if this computer has a big enough GPU.
 - `context`: the most tokens it can take per request.
-- `settings`: what to send with every request, for one that doesn't write text.
-- `from_picture`: for images and video, `true` if it can start from a picture, or `only` if it has to.
+- `settings`: what to send with every request, for one that doesn't write text. Those under the name
+  of something it `does` are only for that.
+- `does`: what it can do, if that's more than making something `new` from words. A list, or a few words
+  about how it does each. For images: `new`, `change` a picture, `redraw` one in another style. For
+  speech: `new`, `copy-voice`. For video: `new`, `animate` a picture. The menu is made from these.
+- `choices`: settings that the menu offers, with the values to pick from.
 - `voice`: for speech, how to put a description of the voice in the text, if that's how it's told.
 - `writer`: for video, a text model that writes the prompt, for one that doesn't take plain sentences.
 

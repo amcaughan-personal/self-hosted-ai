@@ -13,21 +13,23 @@ from typing import Any, NoReturn
 
 import yaml
 
-from connect import ec2, image, local, menu, speech, video, writer
+from connect import ec2, image, menu, speech, video, writer
+from connect.actions import NAMES, Action, choose
 from connect.agents import launch
 from connect.catalog import Connection, load_catalog, makes, places, resolve, served
 from connect.drill import connections, drill, find_tasks
+from connect.running import PLACES, running
 from connect.serving import saved, serving
+from connect.session import Session
 
 REPO = Path(__file__).parents[3]
-PLACES = {"ec2": ec2, "local": local}  # the backends that this can start
 
 HELP = """\
 ai: start any AI agent on any model, wherever the model runs.
 
 Usage:
   ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
-  ai menu          choose what to make, and the model, from lists
+  ai menu          choose what to make, and the model, from lists. It stays open for more
   ai models        list the models, and the backends each is on
   ai image <what>  make a picture
   ai speech <text> read something aloud
@@ -61,6 +63,7 @@ Images:
     --count <n>           make several
     --from <picture>      change this one: "make the jacket red". `last` is the last one made
     --size <w>x<h>        default: 1024x1024, or the picture's shape
+    --how change|redraw   with --from, if the model can do both
     --seed <n>            the same seed, prompt and model make the same picture again. It's
                           in each file's name, and nothing is overwritten
 
@@ -142,16 +145,16 @@ def main() -> None:
         return
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
-    makers = {"image": _image, "speech": _speech, "video": _video}
-    if make := makers.get(command[0]):
+    if make := (MAKERS | {"session": _session}).get(command[0]):
         try:
-            sys.exit(make(catalog, args.model, args.on, command[1:], output))
+            make(catalog, args.model, args.on, command[1:], output)
+            return
         except (ValueError, RuntimeError, OSError) as error:
             sys.exit(f"ai: {error}")
     if not args.model:
         if command[-1] in ("-h", "--help", "--version"):
             _run(command, {})
-        text = (found for found in _running(catalog, args.on) if makes(catalog, found[0]) == "text")
+        text = (found for found in running(catalog, args.on) if makes(catalog, found[0]) == "text")
         args.model, args.on = next(text, (None, args.on))
     if not args.model:
         sys.exit(f"ai: which model? Add --model <name>:\n{_models(catalog)}")
@@ -195,25 +198,26 @@ def _run(command: list[str], env: dict[str, str]) -> NoReturn:
 
 def _image(
     catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
-) -> int:
+) -> list[Path]:
     parser = _file_parser("image")
     parser.add_argument("prompt")
     parser.add_argument("--from", dest="start")
     parser.add_argument("--size")
     args = parser.parse_args(arguments)
     args.start = _picture(args.start, output)
-    model, backend = _choose(catalog, "images", model, backend, args.start)
-    connection = _maker(catalog, "images", model, backend, ["image", *arguments], args.set)
+    model, backend, action = choose(catalog, "images", model, backend, args.start, args.how)
+    connection = _maker(catalog, action, model, backend, ["image", *arguments], args.set)
     folder = args.out or output / connection.model
     what = "a picture" if args.count == 1 else f"{args.count} pictures"
     print(f"Making {what} with {connection.model} on {connection.backend}...", file=sys.stderr)
-    _show(image.make(connection, args.prompt, folder, args.start, args.size, args.count, args.seed), folder)
-    return 0
+    return _show(
+        image.make(connection, args.prompt, folder, args.start, args.size, args.count, args.seed), folder
+    )
 
 
 def _speech(
     catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
-) -> int:
+) -> list[Path]:
     parser = _file_parser("speech")
     parser.add_argument("text", nargs="?")
     parser.add_argument("--file", type=Path)
@@ -223,22 +227,19 @@ def _speech(
     if bool(args.text) == bool(args.file):
         raise ValueError('what should it say? ai speech "<text>", or --file <path>')
     text = args.text or args.file.read_text().strip()
-    if args.like and not args.like.is_file():  # before renting a machine for it
-        raise ValueError(f"no recording at {args.like}")
-    model, backend = _choose(catalog, "speech", model, backend)
-    connection = _maker(catalog, "speech", model, backend, ["speech", *arguments], args.set)
+    model, backend, action = choose(catalog, "speech", model, backend, args.like, args.how)
+    connection = _maker(catalog, action, model, backend, ["speech", *arguments], args.set)
     folder = args.out or output / connection.model
     parts = len(speech.pieces(text))
     long = f", in {parts} parts" if parts > 1 else ""
     print(f"Speaking with {connection.model} on {connection.backend}{long}...", file=sys.stderr)
     made = speech.make(connection, text, folder, args.voice, args.like, args.count, args.seed)
-    _show(made, folder, lambda path: f", plays for {speech.seconds(path):.0f} s")
-    return 0
+    return _show(made, folder, lambda path: f", plays for {speech.seconds(path):.0f} s")
 
 
 def _video(
     catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
-) -> int:
+) -> list[Path]:
     parser = _file_parser("video")
     parser.add_argument("prompt")
     parser.add_argument("--from", dest="start")
@@ -247,11 +248,11 @@ def _video(
     parser.add_argument("--plan")
     args = parser.parse_args(arguments)
     args.start = _picture(args.start, output)
-    model, backend = _choose(catalog, "video", model, backend, args.start)
+    model, backend, action = choose(catalog, "video", model, backend, args.start, args.how)
     if not args.plan and "writer" in catalog["models"].get(model, {}):  # before renting a machine for it
         args.plan = _plan(catalog, model, args.prompt, args.seconds, args.start)
         arguments = [*arguments, "--plan", args.plan]
-    connection = _maker(catalog, "video", model, backend, ["video", *arguments], args.set)
+    connection = _maker(catalog, action, model, backend, ["video", *arguments], args.set)
     asked = {"size": args.size, "seconds": args.seconds}
     settings = connection.settings | {name: value for name, value in asked.items() if value}
     if args.seconds and "num_frames" in settings:  # for a model that has to be told both
@@ -264,8 +265,9 @@ def _video(
     how = ", ".join(f"{settings[n]}{unit}" for n, unit in (("seconds", " s"), ("size", "")) if n in settings)
     print(f"Making {what} with {connection.model} on {connection.backend}, {how}...", file=sys.stderr)
     print("  Each can take several minutes.", file=sys.stderr)
-    _show(video.make(connection, args.prompt, folder, args.start, args.count, args.seed, args.plan), folder)
-    return 0
+    return _show(
+        video.make(connection, args.prompt, folder, args.start, args.count, args.seed, args.plan), folder
+    )
 
 
 def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, start: Path | None) -> str:
@@ -275,40 +277,6 @@ def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, s
     rules = (entry["folder"] / "prompt.md").read_text()
     print(f"Planning the scene with {connection.model} on {connection.backend}...", file=sys.stderr)
     return writer.write(connection, rules, idea, seconds or entry["settings"]["seconds"], start)
-
-
-def _choose(
-    catalog: dict[str, Any], kind: str, model: str | None, backend: str | None, start: Path | None = None
-) -> tuple[str, str | None]:
-    """The model asked for, or else one that's running, or else the default. With `start`, one that can
-    start from a picture. Complains about what can't work before anything is rented for it."""
-    can = {n: e.get("from_picture") for n, e in catalog["models"].items() if makes(catalog, n) == kind}
-    if start and not start.is_file():
-        raise ValueError(f"no picture at {start}")
-    able = [name for name, answer in can.items() if (answer if start else answer != "only")]
-    if model:
-        if model in can and model not in able:
-            if not start:
-                raise ValueError(f"{model} changes a picture: add --from <picture>")
-            raise ValueError(f"{model} can't start from a picture (these can: {', '.join(able)})")
-        return model, backend
-    for name, place in _running(catalog, backend):
-        if name in able:
-            return name, place
-    if not able:
-        raise ValueError(f"no model here makes {kind}" + (" from a picture" if start else ""))
-    # One made for changing pictures, over one that also can.
-    return next((name for name in able if can[name] == "only"), able[0]), backend
-
-
-def _running(catalog: dict[str, Any], backend: str | None) -> Iterator[tuple[str, str]]:
-    """The models that are running in the places this can start, and where: those connected first."""
-    look = [place for place in PLACES if backend in (None, place) and place in catalog["backends"]]
-    for place in look:
-        found = served(catalog["backends"][place]["base_url"])
-        yield from ((n, place) for n in catalog["models"] if places(catalog, n).get(place) in found)
-    if "ec2" in look and (name := ec2.running()) in catalog["models"]:
-        yield name, "ec2"
 
 
 def _picture(name: str | None, output: Path) -> Path | None:
@@ -330,36 +298,64 @@ def _file_parser(command: str) -> argparse.ArgumentParser:
     parser.add_argument("--set", action="append", default=[], metavar="<name>=<value>")
     parser.add_argument("--count", type=int, default=1)
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--how", choices=sorted(NAMES))
     return parser
 
 
 def _maker(
     catalog: dict[str, Any],
-    kind: str,
+    action: Action,
     model: str,
     backend: str | None,
     command: list[str],
     changes: list[str],
 ) -> Connection:
-    """A model that makes this kind of thing, running."""
-    if makes(catalog, model) != kind:
-        raise ValueError(f"{model} doesn't make {kind}")
+    """The model, running, with its settings for this action."""
     connection = resolve(catalog, model, backend)
-    connection = replace(connection, settings=connection.settings | _settings(changes))
+    if makes(catalog, model) != action.kind:
+        raise ValueError(f"{model} doesn't make {action.kind}")
+    usual = {name: value for name, value in connection.settings.items() if name not in NAMES}
+    settings = usual | connection.settings.get(action.name, {}) | _settings(changes)
+    connection = replace(connection, settings=settings)
     _start_if_needed(catalog, connection, command)
     return connection
 
 
-def _show(made: Iterator[Path], folder: Path, about: Callable[[Path], str] = lambda _: "") -> None:
+def _show(made: Iterator[Path], folder: Path, about: Callable[[Path], str] = lambda _: "") -> list[Path]:
     """Only the files go to stdout, so that scripts can use them."""
-    began = time.time()
+    began, files = time.time(), []
     for path in made:
+        files.append(path)
         print(path.resolve(), flush=True)
         print(f"  took {time.time() - began:.0f} s{about(path)}", file=sys.stderr)
         began = time.time()
     if shutil.which("wslpath"):
         windows = subprocess.run(["wslpath", "-w", folder.resolve()], capture_output=True, text=True)
         print(f"In Windows: {windows.stdout.strip()}", file=sys.stderr)
+    return files
+
+
+def _session(
+    catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
+) -> None:
+    """What the menu ends in (so it's not in the help): the same as the command, but it stays open."""
+    parser = _file_parser("session")
+    parser.add_argument("command", choices=MAKERS)
+    parser.add_argument("prompt")
+    parser.add_argument("--from", "--like", type=Path, dest="start")
+    args = parser.parse_args(arguments)
+    kind = {"image": "images"}.get(args.command, args.command)
+    model, backend, action = choose(catalog, kind, model, backend, args.start, args.how)
+    connection = _maker(catalog, action, model, backend, ["session", *arguments], [])
+
+    def make(given: list[str]) -> list[Path]:
+        return MAKERS[args.command](catalog, model, connection.backend, given, output)
+
+    begin = {"how": action.name, "start": args.start, "prompt": args.prompt}
+    Session(catalog, kind, model, connection.backend, output, make, **begin).run()
+
+
+MAKERS = {"image": _image, "speech": _speech, "video": _video}
 
 
 def _settings(changes: list[str]) -> dict[str, Any]:

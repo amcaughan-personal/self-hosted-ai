@@ -72,8 +72,19 @@ This needs Docker. Without a big NVIDIA GPU it's slow, and only small models fit
 ai menu
 ```
 
-Pick what to make and a model with the arrow keys. It offers to rent a machine if the model needs one,
-and shows the command it ran, to use directly next time.
+Pick what to make, how, and with which model. It shows only what your models can do, and starts with
+what's already running. For a rented machine, it asks first.
+
+Then it stays open. Type what you want, see the result, and ask again:
+
+```
+> a red fox in snow
+> /change give it a blue scarf      from here, each request changes the last result
+> make it night
+> /undo                             go back one
+> /size                             whatever this model lets you choose
+> /quit                             it asks whether to delete the machine
+```
 
 ### Make pictures
 

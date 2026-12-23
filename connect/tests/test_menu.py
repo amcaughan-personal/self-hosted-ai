@@ -13,18 +13,24 @@ CATALOG = {
     "models": {
         "writer": {"ids": {"cloud": "w1", "home": "w2"}},
         "painter": {"makes": "images", "ids": {"home": "p"}, "about": "quick"},
-        "director": {"makes": "video", "ids": {"home": "d"}, "from_picture": True},
+        "sketcher": {
+            "makes": "images",
+            "does": {"new": "rough", "redraw": "in pencil"},
+            "ids": {"home": "s"},
+        },
+        "director": {"makes": "video", "ids": {"home": "d"}, "does": ["new", "animate"]},
     },
 }
 UP, DOWN, LEFT, ENTER = "\x1b[A", "\x1b[B", "\x1b[D", "\r"
 
 
-def press(*keys, output="/nowhere", catalog=CATALOG):
+def press(*keys, output="/nowhere", catalog=CATALOG, active=()):
     """Run the menu in a real terminal and press these. Gives what it chose, and what was shown."""
     process, terminal = pty.fork()
     if not process:  # a new program, because pytest has replaced this one's input and output
         choose = f"menu.choose({catalog}, Path({str(output)!r}))"
-        code = f"from pathlib import Path; from connect import menu; print('CHOSE', {choose})"
+        fake = f"menu.running = lambda _: iter({list(active)})"
+        code = f"from pathlib import Path; from connect import menu; {fake}; print('CHOSE', {choose})"
         os.execv(sys.executable, [sys.executable, "-c", code])
     shown = ""
     while "q to leave" not in shown:
@@ -42,27 +48,46 @@ def press(*keys, output="/nowhere", catalog=CATALOG):
     return shown.split("CHOSE ")[-1].strip(), shown
 
 
+HOME = ["--on", "home"]
+PICTURE = [DOWN, ENTER]
+VIDEO = [UP, ENTER]
+
+
 @pytest.mark.parametrize(
     ("keys", "chosen"),
     [
-        ([ENTER, DOWN, ENTER], ["opencode", "--model", "writer", "--on", "home"]),
-        ([DOWN, ENTER, ENTER, "a fox\r"], ["image", "a fox", "--model", "painter", "--on", "home"]),
-        # Up from the first is the last. Back from the models is the first list again.
-        ([UP, ENTER, LEFT, UP, ENTER, ENTER, "x\r"], ["image", "x", "--model", "painter", "--on", "home"]),
+        ([ENTER, DOWN, ENTER], ["opencode", "--model", "writer", *HOME]),
+        ([*PICTURE, ENTER, ENTER, "a fox\r"], ["session", "image", "a fox", "--model", "painter", *HOME]),
+        # Up from the first is the last. One model that can do it, in one place, isn't asked about.
+        ([*VIDEO, ENTER, "x\r"], ["session", "video", "x", "--model", "director", *HOME]),
         ([ENTER, "\x1b", "\x1b"], []),
         ([ENTER, "q"], []),
         (["\x03"], []),
-        ([DOWN, ENTER, ENTER, "\x03"], []),
+        ([*VIDEO, ENTER, "\x03"], []),
     ],
 )
 def test_the_menu_ends_in_a_command(keys, chosen):
     assert press(*keys)[0] == str(chosen)
 
 
-def test_the_menu_shows_what_there_is():
-    shown = press(DOWN, ENTER, ENTER, "it's a fox\r")[1]
-    assert "painter  home  quick" in shown
-    assert "Speech" not in shown  # nothing here makes it
+def test_a_model_that_doesnt_say_what_it_can_do_makes_new_things():
+    catalog = CATALOG | {"models": {"director": {"makes": "video", "ids": {"home": "d"}}}}
+    chosen = press(ENTER, "x\r", catalog=catalog)[0]
+    assert chosen == str(["session", "video", "x", "--model", "director", *HOME])
+
+
+def test_going_back_is_the_first_list_again():
+    chosen, _ = press(*PICTURE, LEFT, *VIDEO[1:], ENTER, ENTER, "x\r")
+    assert chosen == str(["session", "image", "x", "--model", "painter", *HOME])
+
+
+def test_the_menu_shows_only_what_the_models_can_do():
+    shown = press(*PICTURE, ENTER, ENTER, "it's a fox\r")[1]
+    assert "Redraw one in another style" in shown
+    assert "Change only what I ask" not in shown  # no model here does
+    assert "Speech" not in shown
+    assert "painter   home  quick" in shown
+    assert "sketcher  home  rough" in shown
     assert """ai image 'it'"'"'s a fox' --model painter --on home""" in shown
 
 
@@ -72,31 +97,33 @@ def test_the_menu_needs_a_terminal(monkeypatch):
         menu.choose(CATALOG, Path())
 
 
-def test_a_video_can_begin_with_a_picture(tmp_path):
+def test_beginning_with_a_picture(tmp_path):
     for age, name in enumerate(["old", "new"]):
         picture = tmp_path / "painter" / f"{name}.png"
         picture.parent.mkdir(exist_ok=True)
         picture.touch()
         os.utime(picture, (age, age))
-    folder, end = tmp_path / "painter", ["--model", "director", "--on", "home"]
-    video = [UP, ENTER, ENTER]
-    chosen, shown = press(*video, DOWN, DOWN, ENTER, "it runs\r", output=tmp_path)
-    assert chosen == str(["video", "it runs", "--from", str(folder / "new.png"), *end])
+    folder = tmp_path / "painter"
+
+    def animated(picture):
+        given = ["--from", str(picture), "--how", "animate", "--model", "director", *HOME]
+        return str(["session", "video", "it runs", *given])
+
+    animate = [*VIDEO, DOWN, ENTER]
+    chosen, shown = press(*animate, ENTER, "it runs\r", output=tmp_path)
+    assert chosen == animated(folder / "new.png")
     assert shown.index("painter/new.png") < shown.index("painter/old.png")
-    chosen, _ = press(*video, DOWN, ENTER, f"{folder}/old.png\r", "it runs\r", output=tmp_path)
-    assert chosen == str(["video", "it runs", "--from", str(folder / "old.png"), *end])
-    assert press(*video, ENTER, "it runs\r", output=tmp_path)[0] == str(["video", "it runs", *end])
+    chosen, _ = press(*animate, UP, ENTER, f"{folder}/old.png\r", "it runs\r", output=tmp_path)
+    assert chosen == animated(folder / "old.png")
     # A picture that isn't there: back to the first list, then leave.
-    chosen, shown = press(*video, DOWN, ENTER, "/no.png\r", "q", output=tmp_path)
+    chosen, shown = press(*animate, UP, ENTER, "/no.png\r", "q", output=tmp_path)
     assert (chosen, "no picture at /no.png" in shown) == ("[]", True)
 
 
-def test_a_model_that_only_changes_pictures_needs_one(tmp_path):
-    picture = tmp_path / "fox.png"
-    picture.touch()
-    painter = CATALOG["models"]["painter"] | {"from_picture": "only"}
-    catalog = CATALOG | {"models": CATALOG["models"] | {"painter": painter}}
-    chosen, shown = press(DOWN, ENTER, ENTER, ENTER, f"{picture}\r", "make it blue\r", catalog=catalog)
-    end = ["--model", "painter", "--on", "home"]
-    assert chosen == str(["image", "make it blue", "--from", str(picture), *end])
-    assert ("Only your words" in shown, "What should change?" in shown) == (False, True)
+def test_whats_running_is_offered_first():
+    chosen, shown = press(ENTER, ENTER, "x\r", active=[("sketcher", "home")])
+    assert "Carry on with sketcher, running on home" in shown
+    assert chosen == str(["session", "image", "x", "--model", "sketcher", *HOME])
+    chosen, shown = press(UP, UP, *VIDEO[1:], ENTER, ENTER, "x\r", active=[("sketcher", "home")])
+    assert "home, running  rough" in shown
+    assert chosen == str(["session", "image", "x", "--model", "sketcher", *HOME])
