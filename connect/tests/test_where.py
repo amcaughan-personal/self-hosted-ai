@@ -56,7 +56,8 @@ def test_what_runs_is_used_if_it_can_do_it(here, tmp_path):
     picture.touch()
     here["rented"] = "other"  # not connected yet
     assert chosen(CATALOG, "images", None, None) == ("other", "ec2")
-    assert chosen(CATALOG, "images", None, None, picture) == ("other", "ec2")
+    assert chosen(CATALOG, "images", None, None, picture) == ("editor", None)  # `other` would redraw it all
+    assert chosen(CATALOG, "images", None, None, picture, "redraw") == ("other", "ec2")
     assert chosen(CATALOG, "images", "usual", None) == ("usual", None)
     assert chosen(CATALOG, "images", None, "local") == ("usual", "local")
     here["rented"] = "editor"

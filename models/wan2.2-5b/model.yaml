@@ -1,6 +1,7 @@
 # A smaller one, for quicker tries. It can also start from a picture (--from).
 about: about 5 minutes each; can start from a picture
 makes: video
+default: true
 does: [new, animate]
 choices:
   size: [1280x704, 704x1280]
