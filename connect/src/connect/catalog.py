@@ -36,6 +36,10 @@ def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
         file.parent.name: {"folder": file.parent} | tomllib.loads(file.read_text())
         for file in folder.glob("models/*/model.toml")
     }
+    for name, model in models.items():
+        if model.get("loras"):
+            files = sorted(folder.glob(f"models/{name}/loras/*/lora.toml"))
+            model["loras"] = {file.parent.name: tomllib.loads(file.read_text()) for file in files}
     taken = [*models, *(model["alias"] for model in models.values() if "alias" in model)]
     if twice := {name for name in taken if taken.count(name) > 1}:
         raise ValueError(f"more than one model is called {' and '.join(sorted(twice))}")

@@ -8,6 +8,7 @@ Each model has a folder here, named after it:
 | `Dockerfile` | the server that runs it, with its options, if we can run it ourselves |
 | `server.py` | the model's half of a server of our own, if vLLM can't run it (`servers/custom.py`) |
 | `prompt.md` | how to write its prompts, if it has a `writer` |
+| `loras/<name>/lora.toml` | a LoRA for it: its `source`, and the words that prompts have to `begin` with, if any |
 
 Other files are for the Dockerfile to copy in.
 
@@ -40,6 +41,8 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
   about how it does each. For images: `new`, `change` a picture, `redraw` one in another style. For
   speech: `new`, `copy-voice`. For music: `new`, or a `song` with your lyrics. For video: `new`, `animate` a picture. The menu is made from these.
 - `choices`: settings that the menu offers, with the values to pick from.
+- `loras`: `true` if `--lora` works with it. Its `Dockerfile` then has to add `servers/incoming.py`, which takes
+  the files. Example: `z-image-turbo`.
 - `voice`: for speech, how to put a description of the voice in the text, if that's how it's told.
 - `writer`: for video, a text model that turns your sentence into the prompt, for one that doesn't take
   plain sentences:

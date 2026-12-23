@@ -3,6 +3,7 @@ alias = "z-image"
 about = "quick; can also redraw a picture in another style"
 makes = "images"
 default = true
+loras = true
 source = "Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6"
 
 [does]
