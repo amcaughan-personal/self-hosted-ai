@@ -10,7 +10,7 @@ from connect import __main__ as cli
 from connect import actions, where
 from connect.place import Place, Up
 
-SERVE = {"source": "a/b@c", "serve": {"gpu_memory": 48}}
+SERVE = {"run": {"source": "a/b@c", "gpu_memory": 48}}
 CATALOG = {
     "backends": {
         "ec2": {"base_url": "ec2"},
@@ -21,8 +21,8 @@ CATALOG = {
         "usual": SERVE | {"makes": "images"},
         "editor": SERVE | {"makes": "images", "does": ["change"]},
         "other": SERVE | {"makes": "images", "does": ["new", "redraw"]},
-        "hearer": {"makes": "transcripts", "serve": {"server": "container"}},
-        "talker": {"ids": {"local": "talker:small", "hosted": "t"}},
+        "hearer": {"makes": "transcripts", "run": {"gpu_memory": 0}},
+        "talker": {"run": {"ollama": "talker:small"}, "hosted": {"hosted": {"id": "t"}}},
     },
 }
 
@@ -48,7 +48,7 @@ def test_the_default_is_used_when_nothing_suitable_runs(here, tmp_path):
     picture.touch()
     assert chosen(CATALOG, "images", None, None) == ("usual", None)
     assert chosen(CATALOG, "images", None, None, picture) == ("editor", None)
-    here["local"] = ["talker:small"]
+    here["local"] = ["talker"]
     assert chosen(CATALOG, "images", None, None) == ("usual", None)
 
 
@@ -67,13 +67,13 @@ def test_what_runs_is_used_if_it_can_do_it(here, tmp_path):
 
 
 def test_an_agent_gets_the_text_model_that_runs(here, monkeypatch):
-    here["local"] = ["talker:small"]
+    here["local"] = ["talker"]
     ran = []
     monkeypatch.setattr(cli, "load_catalog", lambda *_: CATALOG)
     monkeypatch.setattr(cli, "_run", lambda command, env: ran.append((command, env["OPENAI_MODEL"])))
     monkeypatch.setattr(cli.sys, "argv", ["ai", "env"])
     cli.main()
-    assert ran == [(["env"], "talker:small")]
+    assert ran == [(["env"], "talker")]
 
 
 def test_last_is_the_newest_picture(tmp_path):
@@ -106,7 +106,7 @@ def test_a_new_place_needs_only_to_be_listed(here, monkeypatch):
     monkeypatch.setitem(where.PLACES, "cluster", cluster)
     catalog = CATALOG | {"backends": CATALOG["backends"] | {"cluster": {"base_url": "c"}}}
     assert where.places(catalog, "usual") == {"ec2": "usual", "cluster": "usual"}
-    assert where.places(catalog, "talker") == {"local": "talker:small", "hosted": "t"}
+    assert where.places(catalog, "talker") == {"local": "talker", "hosted": "t"}
     assert where.resolve(catalog, "usual", "cluster").base_url == "c"
     assert list(where.running(catalog)) == [("usual", "cluster")]
     assert "usual  ec2 ($1.86 an hour), cluster ($3.00 an hour)" in cli._models(catalog)
@@ -125,7 +125,7 @@ def test_a_big_enough_gpu_here_comes_before_a_rented_one(here, monkeypatch):
 
 
 def test_a_model_too_big_for_a_place_isnt_offered_there(here):
-    catalog = CATALOG | {"models": {"huge": {"serve": {"gpu_memory": 999}}}}
+    catalog = CATALOG | {"models": {"huge": {"run": {"gpu_memory": 999}}}}
     assert where.places(catalog, "huge") == {}
     with pytest.raises(ValueError, match="huge needs a GPU with 999 GB, which ec2 doesn't have"):
         where.resolve(catalog, "huge", "ec2")

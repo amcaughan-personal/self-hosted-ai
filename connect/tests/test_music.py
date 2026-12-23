@@ -13,7 +13,7 @@ from connect.actions import choose
 def music(monkeypatch, tmp_path):
     """Runs it, and gives the files and what the server was sent."""
     server = Server(lambda: "tune", loading=0)
-    models = {"tune": {"makes": "music", "does": ["new", "song"], "ids": {"home": "tune"}}}
+    models = {"tune": {"makes": "music", "does": ["new", "song"], "hosted": {"home": {"id": "tune"}}}}
     models["tune"]["settings"] = {"seconds": 60, "bpm": 90}
     catalog = {"backends": {"home": {"base_url": server.address}}, "models": models}
 

@@ -80,7 +80,7 @@ def test_its_numbers_say_whether_its_working(ask):
 
 
 def test_the_shared_half_is_added_only_to_a_server_of_our_own(tmp_path):
-    model = {"source": "a/b@c1", "serve": {"gpu_memory": 1}}
+    model = {"run": {"source": "a/b@c1", "gpu_memory": 1}}
     write(tmp_path, {"models": {"m": model}})
     folder = tmp_path / "models/m"
     (folder / "Dockerfile").write_text("FROM x")

@@ -133,7 +133,7 @@ def test_a_free_model_isnt_touched(api):
 
 @pytest.mark.parametrize(("extra", "limit"), [([], "0.00"), (["--max-cost", "9"], None)])
 def test_ai_says_what_a_session_cost(api, tmp_path, monkeypatch, extra, limit):
-    model = {"ids": {"api": "x"}, "context": 9000, "price": {"api": PRICE}, "limit": 0.001}
+    model = {"hosted": {"api": {"id": "x", "price": PRICE, "limit": 0.001}}, "context": 9000}
     backend = {"base_url": api.connection.base_url}
     write(tmp_path, {"backends": {"api": backend}, "models": {"m": model}})
     monkeypatch.setenv("AI_CONFIG", str(tmp_path))

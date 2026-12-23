@@ -15,12 +15,12 @@ PLACES: dict[str, Place] = {"local": local, "ec2": Ec2()}
 
 
 def places(catalog: dict[str, Any], model: str) -> dict[str, str]:
-    """The backends that have a model, and what each calls it. One that says how to serve it can also
-    run in any place that's big enough, under its own name."""
+    """The backends that have a model, and what each calls it. One that we can run ourselves is also in any
+    place that has what it needs, under its own name."""
     entry = catalog["models"][model]
-    found = dict(entry.get("ids", {}))
+    found = {name: hosted["id"] for name, hosted in entry.get("hosted", {}).items()}
     for name, place in PLACES.items():
-        if name in catalog["backends"] and "serve" in entry and place.fits(entry["serve"]):
+        if name in catalog["backends"] and "run" in entry and place.fits(entry["run"]):
             found.setdefault(name, model)
     return found
 
@@ -31,8 +31,8 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
     if model not in models:
         raise ValueError(f"no model {model!r} (have: {', '.join(models)})")
     found = places(catalog, model)
-    if backend in PLACES and backend not in found and "serve" in models[model]:
-        needs = models[model]["serve"].get("gpu_memory")
+    if backend in PLACES and backend not in found and "run" in models[model]:
+        needs = models[model]["run"].get("gpu_memory")
         if not needs:
             raise ValueError(f"{model} can't run on {backend}")
         raise ValueError(f"{model} needs a GPU with {needs} GB, which {backend} doesn't have")
@@ -45,6 +45,7 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
         raise ValueError(f"no backend {backend!r} (have: {', '.join(backends)})")
     entry = backends[backend]
     context = models[model].get("context", 0)
+    hosted = models[model].get("hosted", {}).get(backend, {})
     return Connection(
         model=model,
         backend=backend,
@@ -53,9 +54,9 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
         context=min(context, entry.get("context", context)),
         api_key=api_key(backend, entry.get("key")),
         settings=models[model].get("settings", {}),
-        price=models[model].get("price", {}).get(backend, {}),
-        limit=models[model].get("limit", Connection.limit),
-        voice=models[model].get("voice", ""),
+        price=hosted.get("price", {}),
+        limit=hosted.get("limit", Connection.limit),
+        voice=models[model].get("prompt", {}).get("voice", ""),
     )
 
 
@@ -72,9 +73,9 @@ def running(catalog: dict[str, Any], backend: str | None = None) -> Iterator[tup
 
 def price(catalog: dict[str, Any], model: str, backend: str) -> str:
     """What it costs to run a model there, or nothing if it's free or isn't known."""
-    if by_token := catalog["models"][model].get("price", {}).get(backend):
+    if by_token := catalog["models"][model].get("hosted", {}).get(backend, {}).get("price"):
         return f"${by_token['input']:.2f} in, ${by_token['output']:.2f} out/mil"
-    needs = catalog["models"][model].get("serve")
+    needs = catalog["models"][model].get("run")
     return PLACES[backend].price(needs) if needs and backend in PLACES else ""
 
 

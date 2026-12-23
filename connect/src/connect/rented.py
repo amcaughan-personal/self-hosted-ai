@@ -166,7 +166,7 @@ class Rented(ABC):
         machine = next((m for m in self.machines() if m.model == model), None)
         if not machine:
             self.check_tools()
-            size = self._size_for(model, catalog["models"][model]["serve"])
+            size = self._size_for(model, catalog["models"][model]["run"])
             hours = hours or HOURS
             if most is not None:
                 hours = min(hours, most * 100 / size.cents)
@@ -196,7 +196,7 @@ class Rented(ABC):
         return Up(known["model"], known["model"] in served(self._address(catalog)), self.so_far())
 
     def fits(self, needs: dict[str, Any]) -> bool:
-        return needs.get("server", "gpu") == "gpu" and self._smallest(needs) is not None
+        return bool(needs.get("gpu_memory")) and self._smallest(needs) is not None
 
     def price(self, needs: dict[str, Any]) -> str:
         size = self._smallest(needs)

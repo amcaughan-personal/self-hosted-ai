@@ -46,7 +46,7 @@ def up(tmp_path):
 
     def run(storage, rented=False):
         """The model that vLLM is told to load, and what was said."""
-        model = {"source": "a/b@c1", "serve": {"gpu_memory": 1}}
+        model = {"run": {"source": "a/b@c1", "gpu_memory": 1}}
         write(tmp_path, {"storage": storage, "models": {"m": model}})
         (tmp_path / "models/m/Dockerfile").write_text("FROM x")
         for left in ("run", "log", "image"):
@@ -77,7 +77,7 @@ def save_model(folder, version="c1"):
 
 def save_server(tmp_path, folder, build=None):
     """The build that this model's folder makes, unless it's another."""
-    model = {"source": "a/b@c1", "serve": {"gpu_memory": 1}}
+    model = {"run": {"source": "a/b@c1", "gpu_memory": 1}}
     write(tmp_path, {"models": {"m": model}})
     (tmp_path / "models/m/Dockerfile").write_text("FROM x")
     [now] = [li[6:] for li in serving(load_catalog(tmp_path), "m").splitlines() if li.startswith("build=")]

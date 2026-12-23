@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import re
@@ -11,7 +12,7 @@ from folders import write
 
 from connect import __main__ as cli
 from connect.agents import launch, launch_task
-from connect.catalog import load_catalog
+from connect.catalog import load_catalog, served
 from connect.drill import check, connections, drill
 from connect.where import places, resolve
 
@@ -24,8 +25,11 @@ CATALOG = {
         "aws": {"base_url": "https://aws.example.com/v1", "key": {"bedrock": "us-east-2"}},
     },
     "models": {
-        "small": {"context": 8000, "ids": {"hosted": "vendor/small-v1", "home": "small:latest"}},
-        "big": {"context": 8000, "ids": {"aws": "big-v1"}},
+        "small": {
+            "context": 8000,
+            "hosted": {"hosted": {"id": "vendor/small-v1"}, "home": {"id": "small:latest"}},
+        },
+        "big": {"context": 8000, "hosted": {"aws": {"id": "big-v1"}}},
     },
 }
 
@@ -204,8 +208,8 @@ def test_a_drill_runs_each_task_in_its_own_folder_and_checks_it(tmp_path, monkey
 PRICED = {
     "backends": {"api": {"base_url": "http://localhost:1"}},
     "models": {
-        "paid": {"ids": {"api": "x"}, "context": 9000, "price": {"api": {"input": 2.0, "output": 10.0}}},
-        "other": {"ids": {"api": "y"}, "context": 9000},
+        "paid": {"hosted": {"api": {"id": "x", "price": {"input": 2.0, "output": 10.0}}}, "context": 9000},
+        "other": {"hosted": {"api": {"id": "y"}}, "context": 9000},
     },
 }
 
@@ -232,8 +236,8 @@ def test_a_drill_of_everything_asks_before_it_costs_money(tmp_path, monkeypatch)
 
 def test_every_model_on_bedrock_has_its_price():
     for name, model in load_catalog(cli.REPO)["models"].items():
-        if "bedrock" in model.get("ids", {}):
-            assert model["price"]["bedrock"].keys() >= {"input", "output"}, name
+        if bedrock := model.get("hosted", {}).get("bedrock"):
+            assert bedrock["price"].keys() >= {"input", "output"}, name
 
 
 def test_json_is_compared_as_data(tmp_path):
@@ -260,3 +264,9 @@ def test_an_unwatched_opencode_may_only_touch_files(tmp_path):
     assert not env["MISE_DATA_DIR"].startswith(str(tmp_path / "own"))  # or it wouldn't find opencode
     assert rules[0] == {"action": "*", "resource": "*", "effect": "deny"}
     assert {rule["action"] for rule in rules[1:]} == {"read", "edit", "glob", "grep", "list"}
+
+
+def test_ollamas_models_go_by_their_own_names(monkeypatch):
+    listed = io.BytesIO(b'{"data": [{"id": "tune:latest"}, {"id": "tune:20b"}]}')
+    monkeypatch.setattr("urllib.request.urlopen", lambda *_, **__: listed)
+    assert served("http://here/v1") == ["tune", "tune:20b"]

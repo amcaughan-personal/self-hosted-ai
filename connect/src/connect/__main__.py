@@ -377,7 +377,9 @@ def _video(
     args = parser.parse_args(arguments)
     args.start = _picture(args.start, output)
     model, backend, action = choose(catalog, "video", model, backend, args.start, args.how)
-    if not args.plan and "writer" in catalog["models"].get(model, {}):  # before renting a machine for it
+    if not args.plan and "writer" in catalog["models"].get(model, {}).get(
+        "prompt", {}
+    ):  # before renting a machine for it
         args.plan = _plan(catalog, model, args.prompt, args.seconds, args.start)
     connection = _maker(catalog, action, model, backend, args.set)
     asked = {"size": args.size, "seconds": args.seconds}
@@ -427,7 +429,7 @@ def _transcribe(
 def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, start: Path | None) -> str:
     """The prompt that this video model needs, written by the text model it names."""
     entry = catalog["models"][model]
-    how = entry["writer"]
+    how = entry["prompt"]["writer"]
     connection = resolve(catalog, how["model"], how["backend"])
     rules = (entry["folder"] / how["rules"]).read_text()
     print(

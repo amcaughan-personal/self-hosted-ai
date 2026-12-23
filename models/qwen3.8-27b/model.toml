@@ -1,7 +1,7 @@
 alias = "qwen-small"
 about = "older than qwen-big, on a cheaper machine"
 context = 128000
-source = "Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81"
 
-[serve]
+[run]
+source = "Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81"
 gpu_memory = 48

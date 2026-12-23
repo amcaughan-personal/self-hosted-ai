@@ -34,7 +34,7 @@ class Place(Protocol):
         `certain`, an error."""
 
     def fits(self, needs: dict[str, Any]) -> bool:
-        """Can it run a model that needs this (its `serve`)?"""
+        """Can it run a model that needs this (its `run`)?"""
 
     def price(self, needs: dict[str, Any]) -> str:
         """What that costs, such as "$1.86 an hour", or nothing if it's free."""

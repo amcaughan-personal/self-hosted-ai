@@ -22,10 +22,10 @@ CATALOG = {
         "director": {
             "makes": "video",
             "settings": {"size": "9x9", "seconds": 5, "flow": 5.0},
-            "ids": {"ec2": "d1"},
+            "hosted": {"ec2": {"id": "d1"}},
             "does": ["new", "animate"],
         },
-        "writer": {"makes": "video", "ids": {"ec2": "w1"}},
+        "writer": {"makes": "video", "hosted": {"ec2": {"id": "w1"}}},
     },
 }
 MP4 = struct.pack(">I", 12) + b"ftypisom"
@@ -166,11 +166,11 @@ EXAMPLE = tomllib.loads(re.search(r"^  ```toml\n(.*?)^  ```", README, re.DOTALL 
 
 PLANNED = CATALOG | {
     "models": {
-        "talker": {"ids": {"ec2": "t1"}},
+        "talker": {"hosted": {"ec2": {"id": "t1"}}},
         "planner": CATALOG["models"]["director"]
         | {
-            "ids": {"ec2": "p1"},
-            "writer": EXAMPLE["writer"] | {"model": "talker", "backend": "ec2"},
+            "hosted": {"ec2": {"id": "p1"}},
+            "prompt": {"writer": EXAMPLE["prompt"]["writer"] | {"model": "talker", "backend": "ec2"}},
             "settings": {"seconds": 5, "fps": 24, "num_frames": 121},
         },
     }

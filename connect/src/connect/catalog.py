@@ -9,6 +9,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+# What a model.toml can have. The first line is about choosing it.
+SECTIONS = {"folder", "alias", "about", "makes", "default", "does", "context"}
+SECTIONS |= {"run", "prompt", "settings", "choices", "hosted"}
+
 
 @dataclass(frozen=True)
 class Connection:
@@ -37,7 +41,11 @@ def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
         for file in folder.glob("models/*/model.toml")
     }
     for name, model in models.items():
-        if model.get("loras"):
+        if unknown := model.keys() - SECTIONS:
+            raise ValueError(
+                f"models/{name}/model.toml has {', '.join(sorted(unknown))}: see models/README.md"
+            )
+        if model.get("run", {}).get("loras"):
             files = sorted(folder.glob(f"models/{name}/loras/*/lora.toml"))
             model["loras"] = {file.parent.name: tomllib.loads(file.read_text()) for file in files}
     taken = [*models, *(model["alias"] for model in models.values() if "alias" in model)]
@@ -66,7 +74,8 @@ def served(address: str) -> list[str]:
     """The models that the server at an address has, or none if nothing answers."""
     try:
         with urllib.request.urlopen(f"{address}/models", timeout=5) as response:
-            return [model["id"] for model in json.load(response)["data"] or []]
+            found = [model["id"] for model in json.load(response)["data"] or []]
+            return [name.removesuffix(":latest") for name in found]  # Ollama adds that
     except OSError, ValueError, KeyError:
         return []
 

@@ -13,16 +13,16 @@ from connect.serving import serving
 
 REPO = Path(__file__).parents[2]
 CATALOG = load_catalog(REPO)
-OWN = [name for name, model in CATALOG["models"].items() if "serve" in model]
+OWN = [name for name, model in CATALOG["models"].items() if "source" in model.get("run", {})]
 
 
 @pytest.mark.parametrize("name", OWN)
 def test_every_model_of_our_own_says_how_to_run_it(name):
     model = CATALOG["models"][name]
-    assert re.fullmatch(r"[^@]+/[^@]+@[0-9a-f]{40}", model["source"])
+    assert re.fullmatch(r"[^@]+/[^@]+@[0-9a-f]{40}", model["run"]["source"])
     dockerfile = (REPO / "models" / name / "Dockerfile").read_text()
     assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}( AS build)?$", dockerfile, re.MULTILINE)
-    assert (REPO / "servers" / f"{model['serve'].get('server', 'gpu')}.sh").exists()
+    assert isinstance(model["run"]["gpu_memory"], int)
     assert len(serving(CATALOG, name)) < 6000  # AWS takes 16 KB for everything a machine starts with
 
 
@@ -34,7 +34,7 @@ def test_the_container_is_started_with_what_the_model_says(tmp_path, copy):
 [ "$1" != build ] || for last; do :; done; [ "$1" != build ] || cp "$last"/* "$BUILT"
 """)
     (tmp_path / "built").mkdir()
-    model = {"source": "a/b@c1", "serve": {"gpu_memory": 1}}
+    model = {"run": {"source": "a/b@c1", "gpu_memory": 1}}
     write(tmp_path, {"models": {"painter": model, "writer": model | {"context": 9}}})
     for name in ("painter", "writer"):
         (tmp_path / "models" / name / "Dockerfile").write_text(f"FROM {name}-server")
@@ -65,6 +65,6 @@ def test_the_container_is_started_with_what_the_model_says(tmp_path, copy):
 
 
 def test_a_model_without_a_server_says_where_to_write_it(tmp_path):
-    write(tmp_path, {"models": {"mine": {"source": "a/b@c1", "serve": {"gpu_memory": 1}}}})
+    write(tmp_path, {"models": {"mine": {"run": {"source": "a/b@c1", "gpu_memory": 1}}}})
     with pytest.raises(ValueError, match=f"write {tmp_path}/models/mine/Dockerfile"):
         serving(load_catalog(tmp_path), "mine")

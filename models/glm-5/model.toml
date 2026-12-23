@@ -1,8 +1,6 @@
 about = "big; cheaper than kimi for short tasks"
 context = 128000
 
-[price]
-bedrock = { input = 1.00, output = 3.20 }
-
-[ids]
-bedrock = "zai.glm-5"
+[hosted.bedrock]
+id = "zai.glm-5"
+price = { input = 1.00, output = 3.20 }

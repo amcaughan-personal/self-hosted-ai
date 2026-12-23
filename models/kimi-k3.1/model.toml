@@ -1,11 +1,9 @@
 # Large open models, for real coding work: too big to run at home, but any host can serve them.
 alias = "kimi"
 about = "the most capable"
-limit = 5.00
 context = 128000
 
-[price]
-bedrock = { input = 4.40, output = 22.00, cache_read = 0.22, cache_write = 5.50 }
-
-[ids]
-bedrock = "us.moonshotai.kimi-k3.1"
+[hosted.bedrock]
+id = "us.moonshotai.kimi-k3.1"
+price = { input = 4.40, output = 22.00, cache_read = 0.22, cache_write = 5.50 }
+limit = 5.00

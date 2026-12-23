@@ -3,7 +3,7 @@ alias = "whisper"
 about = "99 languages, on any computer"
 makes = "transcripts"
 default = true
-source = "ggerganov/whisper.cpp@5359861c739e955e79d9a303bcbc70fb988958b1"
 
-[serve]
-server = "container"
+[run]
+source = "ggerganov/whisper.cpp@5359861c739e955e79d9a303bcbc70fb988958b1"
+gpu_memory = 0 # it needs no GPU, so any computer will do

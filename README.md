@@ -253,7 +253,7 @@ They're up to 5 seconds long, without sound. These use `wan2.2-5b`, which takes 
 `--from`, the video takes the picture's shape. A shorter or smaller one is quicker, so it's a cheap way to try an idea. Say what
 moves, and how the camera moves, not only what's there.
 
-Some video models only understand a detailed scene plan. Give one a `writer` in its `model.toml`, and that text
+Some video models only understand a detailed scene plan. Give one a `prompt.writer` in its `model.toml`, and that text
 model turns your sentence into the plan first.
 
 ### Write down what's said
@@ -317,9 +317,9 @@ Each part knows only the contract with the next, so any of them can be replaced:
 - **Agents** get the connection as `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENAI_MODEL`. Any
   command works: `ai <command> --model <name>`. One with its own configuration format (OpenCode)
   has a small adapter in `connect/src/connect/agents.py`, the only place that knows the format.
-- **`models/<name>/`** is everything about one model. `model.toml` says what each backend calls it and,
-  for one we can run ourselves, where it comes from and the GPU it needs. Its `Dockerfile` is the server
-  for it: the version, options, and anything else it needs. The machine that runs the model builds it.
+- **`models/<name>/`** is everything about one model. `model.toml` says what each company that hosts it calls
+  it and, for one we can run ourselves, where it comes from and the GPU it needs. Its `Dockerfile` is the
+  server for it: the version, options, and anything else it needs. The machine that runs the model builds it.
 - **`config.toml`** says which backends exist. Agents and tasks never name one.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
   offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, speech, music, video and transcripts, it's
@@ -446,23 +446,23 @@ does what `connect/src/connect/place.py` lists, and a line in `where.py`. Nothin
 rents machines, `rented.py` already has the deadlines, costs and connection: it only needs what's different
 about that company, as `ec2.py` does for AWS.
 
-**A model** is a folder in `models/`, whose `model.toml` has its name on each backend that has it
-([what else can go in it](models/README.md)). On Bedrock, the leading open
-models work this way (Kimi, GLM, DeepSeek, Qwen, MiniMax, gpt-oss, Mistral). Amazon's Nova doesn't:
-it isn't fully compatible with the protocol. Give each its `price`: without one, `ai` can't limit what it costs. Claude isn't listed because this AWS account can't use
-it on Bedrock yet.
+**A model** is a folder in `models/`, whose `model.toml` has its name on each backend that has it ([what else
+can go in it](models/README.md)). On Bedrock, the leading open models work this way (Kimi, GLM, DeepSeek,
+Qwen, MiniMax, gpt-oss, Mistral). Amazon's Nova doesn't: it isn't fully compatible with the protocol. Give
+each its `price`, under `[hosted.bedrock]`: without one, `ai` can't limit what it costs. Claude isn't listed
+because this AWS account can't use it on Bedrock yet.
 
 **A model that's only for you** goes in `models/` too, hidden from git:
 `echo '*' > models/<name>/.gitignore`. A backend that's only for you goes in `~/.config/ai/config.toml`,
 in the same format as `config.toml`. Yours wins if both use the same name.
 
-**A small model for this computer**, which isn't for text or isn't in Ollama, needs a `source`, `server = "container"`
-under `serve`, and a `Dockerfile` that is its whole server (see `servers/container.sh`).
+**A small model for this computer**, which isn't for text or isn't in Ollama, needs a `source` and `gpu_memory = 0`
+under `[run]`, and a `Dockerfile` that is its whole server (see `servers/container.sh`).
 
 **A model for the rented GPU** also needs:
 
-1. Its `source`, at an exact version.
-2. Under `serve`, the GPU memory it needs. `ai start` picks the cheapest machine that has it.
+1. Its `source`, at an exact version, under `[run]`.
+2. Also under `[run]`, the GPU memory it needs. `ai start` picks the cheapest machine that has it.
 3. A `Dockerfile` in its folder: a server at an exact version, its command as `ENTRYPOINT`, and the
    options its makers give as `CMD`. Read their page rather than copying another model's options.
    The model's place goes between the two. Run it as the image's `vllm` user, not root. Other files
