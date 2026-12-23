@@ -15,57 +15,16 @@ from pathlib import Path
 
 import pytest
 import yaml
+from aws import environment, install
 
 REPO = Path(__file__).parents[2]
 MODELS_SH = REPO / "servers" / "models.sh"
 AI = shutil.which("ai")
 
-# Keeps the machine as a file, each timer in timers/, and logs each call. FAIL names an action that fails.
-FAKE_AWS = """#!/usr/bin/env bash
-echo "$1 $2" >>"$STATE/calls"
-arg() { while [ $# -gt 1 ]; do [ "$1" = "$name" ] && echo "$2"; shift; done; }
-if [ "$2" = "${FAIL:-}" ]; then echo "${ERROR:-AccessDenied}" >&2; exit 1; fi
-case "$2" in
-  describe-instances) # it was started half an hour ago
-    # missed: AWS leaves it out of the list once, after the tunnel has closed
-    if [ -f "$STATE/missed" ] && grep -q start-session "$STATE/calls"; then rm "$STATE/missed"; exit 0; fi
-    if [ -f "$STATE/machine" ]; then sed "s/$/ $(date -Iseconds -d '-30 min')/" "$STATE/machine"; fi ;;
-  describe-subnets) printf 'subnet-a\\tsubnet-b\\n' ;;
-  run-instances) name=--user-data arg "$@" >"$STATE/user-data"; name=--instance-type arg "$@" >"$STATE/type"
-    echo "i-0abc g6e.xlarge qwen3.8-27b" >"$STATE/machine"; echo i-0abc ;;
-  terminate-instances) name=--instance-ids; sed -i "/^$(arg "$@") /d" "$STATE/machine"
-    [ -s "$STATE/machine" ] || rm "$STATE/machine" ;;
-  get-caller-identity) echo 123456789012 ;;
-  list-schedules) name=--name-prefix; ls "$STATE/timers" 2>/dev/null | grep "^$(arg "$@")" || true ;;
-  get-schedule) name=--name; cat "$STATE/timers/$(arg "$@")" ;;
-  create-schedule | update-schedule)
-    name=--target arg "$@" >"$STATE/target"
-    mkdir -p "$STATE/timers"
-    name=--schedule-expression arg "$@" >"$STATE/timers/$(name=--name arg "$@")" ;;
-  delete-schedule) name=--name; rm "$STATE/timers/$(arg "$@")" ;;
-  get-console-output) cat "$STATE/console" 2>/dev/null || true ;;
-  start-session)
-    if [ -f "$STATE/console" ]; then echo "Waiting for connections"; exec /bin/sleep 60; fi
-    if [ -f "$STATE/hang" ]; then rm "$STATE/hang"; exec /bin/sleep 60; fi
-    rm -f "$STATE/machine" ;; # so that `connect` ends
-esac
-"""
-
 
 @pytest.fixture
 def ec2(tmp_path):
-    for name, content in {
-        "aws": FAKE_AWS,
-        "session-manager-plugin": "#!/bin/sh\n",
-        "opencode": '#!/bin/sh\necho "opencode $* on $OPENAI_MODEL"\n',
-    }.items():
-        (tmp_path / name).write_text(content)
-        (tmp_path / name).chmod(0o755)
-
-    # Python reads this file when it starts: waiting takes no time in these tests.
-    (tmp_path / "sitecustomize.py").write_text(
-        "import time\nreal = time.sleep\ntime.sleep = lambda seconds: real(min(seconds, 0.05))\n"
-    )
+    install(tmp_path)
     catalog = yaml.safe_load((REPO / "config.yaml").read_text())
     catalog["backends"]["ec2"]["base_url"] = "http://localhost:1/v1"  # nothing answers there
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(catalog))
@@ -81,15 +40,6 @@ def ec2(tmp_path):
         )
 
     return run
-
-
-def environment(tmp_path):
-    return os.environ | {
-        "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "PYTHONPATH": str(tmp_path),
-        "AI_CONFIG": str(tmp_path),
-        "STATE": str(tmp_path),
-    }
 
 
 def running(tmp_path):
