@@ -1,4 +1,4 @@
-"""`ai local` against a fake Docker and GPU: which server runs a model, and that both use one address."""
+"""Starting models here, with a fake Docker and GPU: which server runs one, and that both use one address."""
 
 import os
 import shutil
@@ -39,6 +39,7 @@ def up(tmp_path):
 
     def run(model, gpu=""):
         env = os.environ | {
+            "XDG_STATE_HOME": str(tmp_path / "state"),
             "PATH": f"{tmp_path}:{os.environ['PATH']}",
             "AI_CONFIG": str(tmp_path),
             "STATE": str(tmp_path),
@@ -46,7 +47,7 @@ def up(tmp_path):
         }
         (tmp_path / "log").write_text("")
         result = subprocess.run(
-            [AI, "local", "up", model], env=env, capture_output=True, text=True, timeout=20
+            [AI, "start", model, "--on", "local"], env=env, capture_output=True, text=True, timeout=20
         )
         return result, [
             line for line in (tmp_path / "log").read_text().splitlines() if line.startswith("run ")
@@ -78,9 +79,9 @@ def test_a_model_that_needs_no_gpu_runs_its_own_container(up):
 
 def test_a_model_this_computer_cant_run_is_refused(up):
     for model, gpu, why in [
-        ("big", "", "needs an NVIDIA GPU with 48 GB, and this computer has none"),
-        ("big", "24564", "has 24 GB"),
-        ("elsewhere", "49140", "can't run on this computer"),
+        ("big", "", "needs a GPU with 48 GB, which local doesn't have"),
+        ("big", "24564", "which local doesn't have"),
+        ("elsewhere", "49140", "isn't on 'local'"),
         ("missing", "", "no model 'missing'"),
     ]:
         result, started = up(model, gpu)

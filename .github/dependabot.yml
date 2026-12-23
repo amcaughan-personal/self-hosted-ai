@@ -37,7 +37,7 @@ updates:
     cooldown:
       default-days: 7
   # The servers for our own models. Not in the weekly PR: nothing here can test them, so each model has
-  # to be started for real (`ai ec2 up <model>`) before merging.
+  # to be started for real (`ai start <model>`) before merging.
   - package-ecosystem: docker
     directories: ["/models/*"]
     schedule:

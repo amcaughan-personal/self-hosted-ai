@@ -20,15 +20,17 @@ API, a key, and the model's name there. Some words mean one thing here:
 | A model | `models/README.md`, and the folder of a similar model. Usually no code |
 | A model that vLLM can't run | the same, plus `servers/custom.py`. Example: `models/ace-step-1.5` |
 | A company's API | `config.toml`. No code |
-| A place that rents machines | `rented.py` (what they share), `ec2.py` (an example), a line in `where.py`, a backend in `config.toml` |
+| A place that rents machines | `rented.py` (what they share: deadlines, costs, the connection), `ec2.py` (an example), a line in `where.py`, a backend in `config.toml` |
 | Any other place | `place.py` (what each has to do), `local.py` (an example), `where.py`, `config.toml` |
+| Starting and stopping, and asking before paying | `control.py`. It's the only file that does, for every place |
+| What stays connected in the background | `background.py` |
 | How an agent is started | `agents.py` |
 | What a session may cost | `meter.py`, and `price` and `limit` in `model.toml` |
 | The menu | `menu.py` (what it asks), `picker.py` (drawing lists), `session.py` (what stays open afterwards), `progress.py` (the line that turns) |
 | A new kind of thing to make | `music.py` is the smallest example. Also `actions.py`, `KINDS` in `menu.py`, `example` in `place.py`, and in `__main__.py` a function, `MAKERS`, `HELP` and `_models` |
 | A LoRA | the README's "Use a LoRA", and `models/z-image-turbo/loras/`. No code |
 | How LoRAs work | `lora.py`, `servers/incoming.py` (how a server takes files), and `loras` in `model.toml` |
-| Saved copies | `storage.py`, `saver.py`, `servers/save.py`, `servers/storage.sh` |
+| Backups | `storage.py`, `saver.py`, `servers/save.py`, `servers/storage.sh` |
 | What a rented machine does | `servers/ec2-boot.sh`, then `servers/gpu.sh`. `servers/stop-when-idle.sh` deletes it when it isn't used |
 | What it's rented with | `infra/terragrunt/modules/gpu-machine` |
 | Tasks, and the small agent | `tasks/`, `runner/` |
@@ -39,7 +41,7 @@ begins with what it's for.
 ## Rules
 
 - **Money:** nothing may rent a machine or use a paid model without a person agreeing. Every rented machine gets a
-  deadline that the provider keeps. After testing on one, run `ai ec2 down`, then `ai ec2 status`.
+  deadline that the provider keeps. After testing on one, run `ai stop`, then `ai status`.
 - **Private models:** a folder in `models/` whose `.gitignore` is `*` is the user's own. Never put its name
   in a commit, a pull request or a test. This repo is public.
 - **Licences:** only models that anyone may use for anything, such as MIT or Apache 2.0, unless the user says otherwise.
@@ -63,7 +65,7 @@ They're free and offline: AWS, Docker and the models are pretend ones (`tests/aw
 tell whether a model really starts. For a new model or a change in `servers/`, start it once for real, which
 costs money, so ask first.
 
-To try your own copy without installing it: `AI_CONFIG=$PWD/.. uv run ai menu`, in `connect/`. The installed `ai`
+To try your own copy without installing it: `AI_CONFIG=$PWD/.. uv run ai`, in `connect/`. The installed `ai`
 runs the code in the folder that it was installed from.
 
 ## Surprising things

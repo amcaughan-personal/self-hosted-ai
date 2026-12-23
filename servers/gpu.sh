@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Serve one model from this machine's NVIDIA GPU, in Docker, reachable from this machine only.
-# Needs the NVIDIA Container Toolkit. `ai ec2` runs this on a rented machine, and `ai local` on this one.
+# Needs the NVIDIA Container Toolkit. `ai start` runs this, on a rented machine or on this one.
 #
 #   servers/gpu.sh up <model>    start it. The first time, it gets the model and its server
 #   servers/gpu.sh down          stop it. The download stays in the Docker volume
@@ -22,7 +22,7 @@ usage() {
 
 up() { # <model>
   local model=$1 image=self-hosted-ai:$1 serving source="" storages=() options=() place=() usual=() at folder
-  # What to run comes from models/. A rented machine doesn't have that, so `ai ec2` sends the answer.
+  # What to run comes from models/. A rented machine doesn't have that, so `ai start` sends the answer.
   if [ -n "${SERVING:-}" ]; then serving=$(cat "$SERVING"); else serving=$(ai serving "$model"); fi
   eval "$serving"
   folder=${MODEL_DIR:-}

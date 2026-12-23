@@ -92,7 +92,7 @@ def _file(catalog: dict[str, Any], name: str, source: str) -> tuple[Path, str]:
 
 
 def _download(source: str, folder: str) -> None:
-    """The same way as `ai save`, which checks each file."""
+    """The same way as `ai backup`, which checks each file."""
     command = [sys.executable, str(SERVERS / "save.py"), "model", source, folder]
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode:

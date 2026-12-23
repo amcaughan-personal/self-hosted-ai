@@ -5,7 +5,8 @@ import io
 import pytest
 
 from connect import __main__ as cli
-from connect import files
+from connect import files, menu
+from connect.place import Up
 
 CATALOG = {
     "backends": {"local": {"base_url": "http://localhost:1/v1"}},
@@ -57,11 +58,14 @@ def test_a_missing_recording_is_said_before_anything_starts(tmp_path):
         cli._transcribe(CATALOG, None, None, [str(tmp_path / "nothing.mp3")], tmp_path)
 
 
-def test_the_menu_leaves_out_what_it_has_no_place_for(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli.menu, "running", lambda _: [("listener", "local"), ("writer", "local")])
-    monkeypatch.setattr(cli.menu.sys.stdin, "isatty", lambda: True, raising=False)
-    monkeypatch.setattr(cli.menu.sys.stderr, "isatty", lambda: True, raising=False)
+def test_the_menu_leaves_out_what_it_has_no_place_for(monkeypatch):
+    up = [("local", Up("listener", True, ""))]
     shown = []
-    monkeypatch.setattr(cli.menu, "pick", lambda _, titles, at: shown.extend(titles))
-    assert cli.menu.choose(CATALOG, tmp_path) == []
-    assert shown == ["Chat or code, in this folder", "Carry on with writer, running on local"]
+    monkeypatch.setattr(menu, "pick", lambda _, rows, at: shown.extend(rows))
+    assert menu.choose(CATALOG, up, "") == []
+    assert [row[0] for row in shown] == [
+        "Chat or code, in this folder",
+        "Stop listener",
+        "Check backups",
+        "Help",
+    ]

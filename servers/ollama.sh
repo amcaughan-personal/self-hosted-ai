@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The `local` backend: Ollama in Docker, reachable from this machine only.
 #
-# `ai local` runs this. A model is called what Ollama calls it, such as gpt-oss:20b.
+# `ai start --on local` runs this. A model is called what Ollama calls it, such as gpt-oss:20b.
 #
 #   servers/ollama.sh up <model>         start it, and download the model the first time
 #   servers/ollama.sh down               stop it; downloaded models stay in the Docker volume

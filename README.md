@@ -25,7 +25,74 @@ mise exec -- uv tool install --editable ./runner     # the small agent that `ai 
 Check it worked: `ai models` should print a list. If it says "command not found", close the
 terminal and open a new one.
 
-Then the quickest start is `ai menu`, [explained below](#choose-from-a-menu).
+Then type `ai`, [explained next](#choose-from-a-menu).
+
+### Choose from a menu
+
+```bash
+ai
+```
+
+This is the easiest way in: you don't need to know any names or commands. The arrow keys move, Enter chooses,
+Esc goes back and `q` leaves. It begins with what's running, and what that has cost:
+
+```
+z-image is up: $0.42 so far ($1.86 an hour)
+
+> Continue with z-image
+  Make something else             picture, speech, music, video
+  Chat or code, in this folder    ai opencode
+  Stop z-image                    ai stop
+  Check backups                   ai backups
+  Help                            ai help
+```
+
+The first choice never costs or deletes anything by itself. The words on the right are the same thing as a command.
+
+**To code or chat**, go to your project's folder first, and choose that. Then choose a model:
+
+```
+Which model?
+
+  glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now      big; cheaper than kimi for short tasks
+> kimi        bedrock        $4.40 in, $22.00 out/mil  ready now      the most capable
+  gpt-oss     this computer                            free, slow     small and weak: for testing
+  qwen4       rented (AWS)   $2.24 an hour             5-20 min wait  the best at code of those we run ourselves
+```
+
+Each row is a model in one place, so one that runs in two has two rows. Then comes what it costs, and how soon
+it's ready. `/mil` is per million tokens, and a session of those stops at a limit. A rented machine is paid for
+by the hour, and it asks before renting one. In a narrow window, what doesn't fit is shown under the list for the
+row you're on. OpenCode then opens in this folder.
+
+**To make a picture**, choose *Make something*, *Picture*, then `z-image`. When it's ready, say what you want:
+
+```
+• What should it show?  (/options for more)
+> a red fox in snow
+```
+
+It saves the picture in `~/ai-output`, says where, how long it took and what the rented machine has cost so far.
+Then it asks for the next one. `/options` lists what else this model can do, such as:
+
+```
+  /again    Make the last one again, a little different
+  /redraw   Redraw one in another style
+  /size     Choose the size
+  /lora     Use a LoRA
+  /set      Any other setting of the model, as <name>=<value>
+  /quit     Leave, and choose whether to stop the model
+```
+
+You can also type those, with what you want: `/redraw an oil painting`. From there, each request starts from the
+last result, and `/undo` goes back one. `/stop` leaves and stops the model at once.
+
+**To copy a voice, sing your lyrics, or start from a picture you have**, choose that in `/options`. It offers the
+last ones you made, or you can type where a file is, such as `~/Music/me.wav`. In Windows,
+`C:\Users\me\photo.png` is `/mnt/c/Users/me/photo.png` here.
+
+**To change to another model**, make something else with it. Only one can be up at a time, so it asks before
+replacing the one you have.
 
 ### Use a coding agent
 
@@ -48,111 +115,50 @@ This also needs AWS's
 once, and the AWS account needs what's in `infra/`. Then, from your project's folder:
 
 ```bash
-ai ec2 up qwen3.8-27b -- opencode
+ai start qwen3.8-27b
 ```
 
-Wait 5 to 20 minutes and OpenCode opens. **It costs money until the machine is deleted**, so when
-you're done:
+It says what the machine costs and asks before renting it. After 5 to 20 minutes the model is ready, and stays
+ready in the background, so you can close that terminal. Then use it as often as you like:
 
 ```bash
-ai ec2 down
+ai opencode --model qwen3.8-27b
+ai status      # what's running, and what it has cost
 ```
+
+**It costs money until the machine is deleted**, and `ai` says so after each command. When you're done:
+
+```bash
+ai stop
+```
+
+It doesn't ask, because you just did. But if the model is in the middle of something, you have 10 seconds to
+press `n` and keep it.
 
 If you forget, it deletes itself after 30 minutes without use, or 4 hours at most.
 
-You can also just ask for the model, with `ai opencode --model qwen3.8-27b --on ec2` or `ai image`.
-If it isn't running, `ai` says what a machine costs and asks before renting one.
+You can skip `ai start`: if you use a model that isn't running, `ai` offers to start it.
 
 ### Use this computer
 
 ```bash
-ai local up gpt-oss-20b -- opencode     # ai local down stops it
+ai start gpt-oss-20b --on local
+ai opencode --model gpt-oss-20b --on local
 ```
 
-This needs Docker. Without a big NVIDIA GPU it's slow, and `gpt-oss-20b` is the only one here for text that
-fits. With one, `ai models` shows which others can run on `local`. They also need the
+`ai stop` stops it. This needs Docker. Without a big NVIDIA GPU it's slow, and `gpt-oss-20b` is the only one here
+for text that fits. With one, `ai models` shows which others can run on `local`. They also need the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-
-### Choose from a menu
-
-```bash
-ai menu
-```
-
-This is the easiest way in: you don't need to know any names or commands. The arrow keys move, Enter chooses,
-Esc goes back and `q` leaves. It asks only about what your models can do.
-
-**To code or chat**, go to your project's folder first. Choose *Chat or code*, then a model:
-
-```
-Which model?
-
-  glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now      big; cheaper than kimi for short tasks
-> kimi        bedrock        $4.40 in, $22.00 out/mil  ready now      the most capable
-  gpt-oss     this computer                            free, slow     small and weak: for testing
-  qwen4       rented (AWS)   $2.24 an hour             5-20 min wait  the best at code of those we run ourselves
-```
-
-Each row is a model in one place, so one that runs in two has two rows. Then comes what it costs, and how soon
-it's ready. `/mil` is per million tokens, and a session of those stops at a limit. A rented machine is paid for
-by the hour, and it asks before renting one. In a narrow window, what doesn't fit is shown under the list for the
-row you're on. OpenCode then opens in this folder.
-
-**To make a picture**, choose *Picture*, then `z-image`, then *Make a new one*, and say what you want:
-
-```
-• What would you like to do? Picture
-• Which model? z-image
-• What should it do? Make a new one
-• What should it show?
-> a red fox in snow
-The same without the menu:
-  ai image 'a red fox in snow' --model z-image --on ec2
-```
-
-It saves the picture in `~/ai-output`, says where, how long it took and what the rented machine has cost so far.
-Then it asks for the next one. Type what it should show, or `/` for what else this model can do:
-
-```
-  /again    Make the last one again, a little different
-  /redraw   Redraw one in another style
-  /size     Choose the size
-  /model    Change to another model
-  /quit     Leave
-```
-
-You can also type those, with what you want: `/redraw an oil painting`. From there, each request starts from the
-last result, `/undo` goes back one, and `/new a blue fox` starts afresh.
-
-`/model` begins with your last request, if the other model can do it too. Another model needs its own machine, so
-it asks before replacing the one you have. Leaving asks whether to delete the machine.
-
-**To copy a voice, sing your lyrics, or start from a picture you have**, choose that under *What should it do?*.
-It offers the last ones you made, or you can type where a file is, such as `~/Music/me.wav`. In Windows,
-`C:\Users\me\photo.png` is `/mnt/c/Users/me/photo.png` here.
-
-**To use a model from another program**, choose *Only run it*. It's for those that run on this computer or a
-rented machine. Once it's ready, it shows the address and the model's name to give any program that can use
-OpenAI's API.
-
-[ComfyUI](https://docs.comfy.org/installation/system_requirements) is one. Copy
-[vLLM-Omni's nodes](https://github.com/vllm-project/vllm-omni/tree/v0.34.0/apps/ComfyUI-vLLM-Omni) into its
-`custom_nodes` folder and start it with `python main.py --cpu`: the rented machine does the work, so yours needs no
-GPU. Open an example under *Templates*, *vLLM-Omni*, and give its node that address and model.
-
-**To come back to a model that's still running**, open the menu again: *Carry on with z-image, running on ec2*
-is already selected.
 
 ### Make pictures
 
-Start the machine once, and leave this open:
+Start the model once:
 
 ```bash
-ai ec2 up z-image-turbo
+ai start z-image
 ```
 
-When it says it's ready, open another terminal and ask for as many as you like. Each takes a few
-seconds, and is saved in a folder for its model, in `~/ai-output`:
+When it says it's ready, ask for as many as you like. Each takes a few seconds, and is saved in a folder for its model, in `~/ai-output`:
 
 ```bash
 ai image "a red fox in snow"
@@ -173,7 +179,7 @@ To save them somewhere else every time, put this in `~/.config/ai/config.toml`. 
 output = "~/Pictures/ai"
 ```
 
-When you're finished, `ai ec2 down`, as above.
+When you're finished, `ai stop`.
 
 To change a picture you have, say what should be different:
 
@@ -183,7 +189,7 @@ ai image "an oil painting of a harbour" --from photo.jpg --how redraw --set stre
 ```
 
 `--from last` is the last picture you made. The first changes only what you ask, with `qwen-image-edit`. That
-needs a bigger machine, so if another model's is running, `ai ec2 down` first. The second draws the whole
+needs a bigger machine, so if another model is up, it asks before replacing it. The second draws the whole
 picture again with `z-image-turbo`, keeping the rough layout: a higher `strength`, up to 1, keeps less, and
 0.6 barely changes it.
 
@@ -206,7 +212,7 @@ source = "tarn59/pixel_art_style_lora_z_image_turbo@0a5092d1619664d94a5a36784f92
 begin = "Pixel art style."   # if its maker says that prompts have to start with something
 ```
 
-It comes from one of your [storages](#saved-copies) if `ai save z-image/pixel-art --to s3` has put it there, and
+It comes from one of your [storages](#backups) if `ai backup z-image/pixel-art --to s3` has put it there, and
 otherwise from Hugging Face, always in that exact version. `source` can also be a file on this computer. Most
 LoRAs made with [ai-toolkit](https://github.com/ostris/ai-toolkit) work. For another kind, `ai` says that it
 can't use it. Check the licence of each one you add. To keep one to yourself, hide it from git as you would a
@@ -260,7 +266,30 @@ ai transcribe holiday.mp4 --subtitles > holiday.srt
 This runs on this computer, without a GPU: nothing is sent anywhere or rented. It offers to start the
 model, which takes a few minutes the first time. After that, it takes about half as long as the recording
 plays, and at least 20 seconds. `--language en` saves it working out the language. Only one model runs on
-this computer at a time, so starting this stops another one. `ai local down` stops it.
+this computer at a time, so starting this stops another one. `ai stop` stops it.
+
+### Use a model from another program
+
+Once a model is up, `ai start` and `ai status` show its address and name, to give any program that can use
+OpenAI's API.
+
+[ComfyUI](https://docs.comfy.org/installation/system_requirements) is one. Copy
+[vLLM-Omni's nodes](https://github.com/vllm-project/vllm-omni/tree/v0.34.0/apps/ComfyUI-vLLM-Omni) into its
+`custom_nodes` folder and start it with `python main.py --cpu`: the rented machine does the work, so yours needs no
+GPU. Open an example under *Templates*, *vLLM-Omni*, and give its node that address and model.
+
+### Use it in a script
+
+Nobody is there to be asked, so a script never rents anything unless it's told how much it may spend:
+
+```bash
+ai exec z-image --rent 2 -- ai image "a red fox in snow" --count 4
+```
+
+This starts the model, runs the command after `--`, and then stops the model, even if the command failed. (With
+`ai start ... && ai image ... && ai stop`, a failure would leave the machine running.) `--rent 2` agrees to pay
+up to $2, and sets the machine's deadline to match. If the model was already up, it's used and left up. For more
+than one command, use a script: `-- ./my-script.sh`.
 
 ### If something goes wrong
 
@@ -268,8 +297,8 @@ this computer at a time, so starting this stops another one. `ai local down` sto
 |---|---|
 | `Unable to locate credentials`, or an expired token | Sign in to AWS again: `aws sso login` |
 | `command not found: ai` | Open a new terminal. If it still happens, repeat the setup |
-| `nothing answers at http://localhost:8000` | The GPU machine isn't running or isn't ready: `ai ec2 status` |
-| You're not sure whether you're paying for a machine | `ai ec2 status` |
+| `nothing answers at http://localhost:8000` | The model isn't running or isn't ready: `ai status` |
+| You're not sure whether you're paying for a machine | `ai status` |
 | `AWS has no free ... right now` | Try again later, or another model |
 
 `ai help` lists everything else. The rest of this page explains how it works.
@@ -307,7 +336,7 @@ What this gives up: features that only one company's own API has.
 - **Bedrock** needs an AWS session. `ai` turns it into a key that works only for Bedrock and lasts
   up to 12 hours (or until the session ends, if that's sooner): for a longer sitting, exit and
   start again with `ai opencode --continue --model ...`.
-- **This computer** (`local`): `ai local up <model>`. If it has an NVIDIA GPU with enough memory for
+- **This computer** (`local`): `ai start <model> --on local`. If it has an NVIDIA GPU with enough memory for
   the model, that runs the same server as a rented machine. Otherwise it runs a compressed copy in
   [Ollama](https://ollama.com), for the models that name one. A small model can have a server of its own
   that needs no GPU, like `whisper-large-v3-turbo`. On a CPU, a small task takes seconds,
@@ -320,19 +349,14 @@ What this gives up: features that only one company's own API has.
   An agent sends the whole conversation again at each step. Kimi charges a twentieth of the price for what it
   has already read; `glm-5` and `qwen-coder` charge all of it, so in a long session they aren't always cheaper. A
   new session for each task costs least.
-- **A rented GPU** (`ec2`): `ai ec2 up <model>`; see below.
+- **A rented GPU** (`ec2`): `ai start <model> --on ec2`; see below.
 
 If the model you ask for isn't running on `local` or `ec2`, `ai` offers to start it there. A script
-is never asked, and never rents anything by accident: it has to run `ai ec2 up` itself.
+is never asked, and never rents anything by accident: it has to say `--rent <dollars>`.
 
 ## The rented GPU
 
-One command rents an AWS machine with a GPU, loads a model on it, and opens OpenCode here, in the
-folder you're in, using that model:
-
-```bash
-ai ec2 up qwen3.8-27b -- opencode
-```
+`ai start <model>` rents an AWS machine with a GPU, loads the model on it, and connects this computer to it:
 
 | Model | Machine | About |
 |---|---|---|
@@ -345,21 +369,19 @@ ai ec2 up qwen3.8-27b -- opencode
 | `qwen-image-edit` (changes pictures) | `g6e.2xlarge`, 48 GB GPU, 64 GB memory | $2.24 an hour |
 | `z-image-turbo` (pictures) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 
-It takes 5 to 20 minutes to be ready. Closing OpenCode leaves the machine running:
+It takes 5 to 20 minutes to be ready. The connection stays open in the background, whichever terminals you
+close. If it's lost, such as after your computer slept, the next command that uses the model connects again.
 
 ```bash
-ai ec2 connect -- opencode     # carry on
+ai start <model> --hours 2     # delete it after 2 hours at most, not 4
 ai ec2 extend 3                # 3 more hours, up to 12 from now
-ai ec2 down                    # delete it now
+ai stop                        # delete it now
 ```
-
-Without `-- opencode` it only connects, and any agent can use it from another terminal
-(`ai <agent> --model <model> --on ec2`).
 
 It can't be forgotten about. Whichever comes first deletes it:
 
 - **The deadline** is a timer in AWS, so it works even if the machine is broken or your computer is
-  off. If the timer can't be set, `up` deletes the machine straight away.
+  off. If the timer can't be set, `ai start` deletes the machine straight away.
 - **30 minutes without use**, checked by the machine itself, from when the model is ready. While it's
   still loading, it's 30 minutes without anything happening, or 90 altogether. `ai` says if it seems stuck.
 
@@ -370,17 +392,17 @@ Nothing on the machine is kept, so each one starts by fetching the model and its
 copies (below) if they have the exact version, and otherwise from where they're published.
 
 `servers/gpu.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
-its own NVIDIA GPU, `ai local` runs it.
+its own NVIDIA GPU, `ai start --on local` runs it.
 
-## Saved copies
+## Backups
 
 Open models can be withdrawn, and so can the servers that run them. To keep a copy of either:
 
 ```bash
-ai save qwen4-35b --to s3                    # the model and its server
-ai save qwen4-35b --to s3 --only server      # or one of them
-ai save z-image/pixel-art --to s3            # one of its LoRAs
-ai saved                                     # what's saved, where, and what isn't
+ai backup qwen4-35b --to s3                  # the model and its server
+ai backup qwen4-35b --to s3 --only server    # or one of them
+ai backup z-image/pixel-art --to s3          # one of its LoRAs
+ai backups                                   # what's saved, where, and what isn't
 ```
 
 `s3` is a **storage**, one of the places listed in `config.toml`. Add your own there, or in
@@ -421,7 +443,7 @@ key = { env = "SOME_COMPANY_API_KEY" }
 
 **A place that `ai` can start models in**, as it does on a rented machine, also needs a Python module that
 does what `connect/src/connect/place.py` lists, and a line in `where.py`. Nothing else has to change. If it
-rents machines, `rented.py` already has the commands, deadlines and costs: it only needs what's different
+rents machines, `rented.py` already has the deadlines, costs and connection: it only needs what's different
 about that company, as `ec2.py` does for AWS.
 
 **A model** is a folder in `models/`, whose `model.toml` has its name on each backend that has it
@@ -440,7 +462,7 @@ under `serve`, and a `Dockerfile` that is its whole server (see `servers/contain
 **A model for the rented GPU** also needs:
 
 1. Its `source`, at an exact version.
-2. Under `serve`, the GPU memory it needs. `ai ec2` picks the cheapest machine that has it.
+2. Under `serve`, the GPU memory it needs. `ai start` picks the cheapest machine that has it.
 3. A `Dockerfile` in its folder: a server at an exact version, its command as `ENTRYPOINT`, and the
    options its makers give as `CMD`. Read their page rather than copying another model's options.
    The model's place goes between the two. Run it as the image's `vllm` user, not root. Other files
@@ -451,7 +473,7 @@ Everything else that a server needs is in `servers/custom.py`, which is added wh
 starts from any image that has the libraries, and runs `custom.py`. `models/ace-step-1.5` is an example. It's
 rented, saved and deleted like any other.
 
-Then start it once for real: `ai ec2 up <model>`, then `ai drill --model <model> --on ec2`, or
+Then start it once for real: `ai start <model>`, then `ai drill --model <model> --on ec2`, or
 `ai image`, `ai speech`, `ai music` or `ai video` if it makes those. The tests here can't tell whether a model starts.
 
 If you change the machine itself (`infra/terragrunt/modules/gpu-machine`), also ask AWS whether it
@@ -548,7 +570,7 @@ servers/       what starts a model's server: gpu.sh, on a rented machine or this
                save.py makes them. custom.py is the shared half of the servers that we write ourselves
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/ec2: what a rented GPU
-               machine starts from (its settings and roles; the machine itself is `ai ec2`'s).
+               machine starts from (its settings and roles; `ai start` makes the machine itself).
                live/models: the bucket of saved models
 ```
 
@@ -559,7 +581,7 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this computer and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work.
-3. **A rented GPU.** Done: `ai ec2`, for text, pictures, speech, music and video. `ai` offers to rent one when it's
+3. **A rented GPU.** Done: `ai start`, for text, pictures, speech, music and video. `ai` offers to rent one when it's
    needed. Still to come: one command that tests a new model, bigger models on bigger
    machines, and a second company to rent from (RunPod).
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on

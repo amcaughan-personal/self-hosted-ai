@@ -1,6 +1,5 @@
 """What the menu opens for pictures, speech, music and video: ask, see the result, ask again."""
 
-import os
 import sys
 from collections.abc import Callable
 from contextlib import suppress
@@ -10,10 +9,11 @@ from typing import Any
 
 from connect import lora
 from connect.actions import ACTIONS, Action, can
-from connect.catalog import makes
-from connect.menu import KINDS, begin_with, typed, which_model
+from connect.catalog import short_name
+from connect.control import stop
+from connect.menu import begin_with, typed
 from connect.picker import pick
-from connect.where import PLACES, price, so_far
+from connect.where import PLACES, about, so_far
 
 Make = Callable[[list[str]], list[Path]]  # `ai image`, `ai speech` and so on, given its arguments
 FLAGS = ("size", "seconds", "voice", "lora")  # choices with an option of their own; others go through --set
@@ -35,9 +35,7 @@ class Session:
     last: Path | None = None  # what was made last
 
     def __post_init__(self) -> None:
-        models = [name for name in self.catalog["models"] if makes(self.catalog, name) == self.kind]
-        self.able = {name: can(self.catalog, name) for name in models}
-        able = self.able[self.model]
+        able = can(self.catalog, self.model)
         self.actions = {a.name: a for a in ACTIONS if a.kind == self.kind and a.name in able}
         self.choices = dict(self.catalog["models"][self.model].get("choices", {}))
         if loras := lora.names(self.catalog, self.model):
@@ -45,12 +43,12 @@ class Session:
 
     def run(self) -> None:
         """Until the user leaves. Starts with `prompt`, if there is one."""
-        print(f"{self.model} on {self.place}", file=sys.stderr)
+        print(f"{short_name(self.catalog, self.model)}, {about(self.place)[0]}", file=sys.stderr)
         if self.prompt:
             self._make()
         while True:
             try:
-                said = typed(f"{self.actions[self.how].question}  (/ to do something else)")
+                said = typed(f"{self.actions[self.how].question}  (/options for more)")
                 with suppress(KeyboardInterrupt):
                     self._do(said)
             except EOFError, KeyboardInterrupt:
@@ -81,8 +79,11 @@ class Session:
             if self._begin(name) and rest:
                 self.prompt = rest
                 self._make()
-        elif name == "model":
-            self._switch()
+        elif name == "stop":
+            if stop(self.catalog, self.place) == 0:
+                raise EOFError
+        elif name == "set":
+            self._set(rest or typed("Which setting? Such as num_inference_steps=20"))
         elif name in self.choices:
             options = [str(option) for option in self.choices[name]]
             row = None if rest else pick(f"{name}:", options)
@@ -98,12 +99,22 @@ class Session:
         rows += [("/undo", "Go back one")] if self.before else []
         rows += [("/from", "Start from something else")] if self.actions[self.how].needs else []
         rows += [(f"/{name}", action.label) for name, action in self.actions.items() if name != self.how]
-        rows += [(f"/{name}", f"Choose the {name}{self._now(name)}") for name in self.choices]
-        rows += [("/model", "Change to another model")] if len(self.able) > 1 else []
-        rows += [("/quit", "Leave")]
+        for name in self.choices:
+            what = "Use a LoRA" if name == "lora" else f"Choose the {name}"
+            rows.append((f"/{name}", what + self._now(name)))
+        rows += [("/set", "Any other setting of the model, as <name>=<value>")]
+        rows += [("/quit", "Leave, and choose whether to stop the model")]
         row = pick("What would you like to do?", rows)
         if row is not None:
             self._do(rows[row][0])
+
+    def _set(self, said: str) -> None:
+        name, equals, value = (part.strip() for part in said.partition("="))
+        if name and equals:
+            self.chosen[name] = value
+            print(f"{name}: {value}", file=sys.stderr)
+        elif name:
+            print("Write it as <name>=<value>", file=sys.stderr)
 
     def _now(self, choice: str) -> str:
         usual = self.catalog["models"][self.model].get("settings", {}).get(choice)
@@ -146,45 +157,11 @@ class Session:
                 self.before.append(self.start)
                 self.start = self.last
 
-    def _switch(self) -> None:
-        """Carry on with another model. If it can do the same, that begins with the last request. This
-        becomes that session."""
-        models = {n: self.catalog["models"][n].get("about", "") for n in self.able if n != self.model}
-        if not models:
-            print(f"There's no other model for {self.kind}.", file=sys.stderr)
-            return
-        if not (found := which_model(self.catalog, models)):
-            return
-        model, place = found
-        how, prompt, start = self.how, self.prompt, self.before[-1] if self.before else self.start
-        if how not in self.able[model]:
-            action = next(a for a in ACTIONS if a.kind == self.kind and a.name in self.able[model])
-            print(f"{model} does something else: {action.label.lower()}", file=sys.stderr)
-            how, start = action.name, self._start_for(action) if action.needs else None
-            if (action.needs and not start) or not (prompt := typed(action.question)):
-                return
-        command = ["session", next(k[2] for k in KINDS if k[0] == self.kind), prompt]
-        command += ["--from", str(start), "--how", how] if start else []
-        cost = price(self.catalog, model, place)
-        if self.place == place and cost:  # a rented place runs one model at a time
-            title = f"{model} needs its own machine ({cost}), ready in 5 to 20 minutes"
-            if pick(title, ["Delete this machine and rent that one", f"Stay with {self.model}"]) != 0:
-                return
-            if PLACES[place].main(self.catalog, ["down"]) == 0:
-                _become([place, "up", model, "--", *command])
-            return
-        self._leave()
-        _become([*command, "--model", model, "--on", place])
-
     def _leave(self) -> None:
         """Nobody should forget that they're paying for a machine."""
-        if not (cost := so_far(self.place)):
+        if not so_far(self.place) or not (up := PLACES[self.place].now(self.catalog)):
             return
-        options = ["Leave it running: it's deleted after 30 minutes without use", "Delete it now"]
+        options = ["Keep it up: it's deleted after 30 minutes without use", "Stop it now"]
         with suppress(KeyboardInterrupt):
-            if pick(f"The rented machine: {cost} so far", options) == 1:
-                PLACES[self.place].main(self.catalog, ["down"])
-
-
-def _become(command: list[str]) -> None:
-    os.execv(sys.executable, [sys.executable, "-m", "connect", *command])
+            if pick(f"You're leaving {short_name(self.catalog, up.model)}:", options) == 1:
+                stop(self.catalog, self.place)

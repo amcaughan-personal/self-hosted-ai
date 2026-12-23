@@ -13,7 +13,7 @@ doing() { # bytes received, blocks read and written, and hundredths of a second 
   awk '/^cpu / { printf "%.0f\n", $2 + $3 + $4 }' "$root/proc/stat"
 }
 
-say() { # what `ai ec2` shows while it waits
+say() { # what `ai start` shows while it waits
   [ -e "$root/opt/started" ] || echo "stage: $*" >>"${CONSOLE:-/dev/console}"
 }
 

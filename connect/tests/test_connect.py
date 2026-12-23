@@ -146,7 +146,7 @@ def test_your_settings_say_where_pictures_go(tmp_path):
 
 
 def test_help_lists_what_there_is_and_agents_keep_their_own(tmp_path):
-    for args in ([], ["help"], ["--help"]):
+    for args in (["help"], ["--help"]):
         run = ai(tmp_path, *args)
         assert run.returncode == 0
         assert "small hosted, home" in run.stdout

@@ -1,4 +1,4 @@
-"""`ai ec2`: the `ec2` backend on a rented AWS machine, serving one model with servers/gpu.sh.
+"""The `ec2` backend on a rented AWS machine, serving one model with servers/gpu.sh.
 
 It has no open ports: a Session Manager tunnel makes it the backend's address in config.toml. Its
 deadline is a timer in AWS. Uses the `aws` command, which already knows how you sign in.

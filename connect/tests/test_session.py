@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from connect import session
+from connect.place import Up
 from connect.session import Session
 from connect.where import PLACES
 
@@ -55,7 +56,7 @@ def changed(prompt, start):
 def test_it_makes_one_then_waits_for_more(talk):
     made, shown = talk("a cat", "", "/again", "/quit", "never")
     assert made == [["a fox"], ["a cat"], ["a cat"]]
-    assert "What should it show?  (/ to do something else)" in shown
+    assert "What should it show?  (/options for more)" in shown
 
 
 def test_changes_build_on_each_other_and_can_be_undone(talk):
@@ -103,28 +104,22 @@ def lists(monkeypatch):
 def test_a_slash_lists_what_else_can_be_done(talk, lists):
     shown, choices = lists
     choices += ["/change", "/undo", "/quit"]
-    made, _ = talk("/", "make it blue", "/", "/", "never")
+    made, _ = talk("/options", "make it blue", "/", "/options", "never")
     assert made == [["a fox"], changed("make it blue", "1.png")]
-    assert [name for name, _ in shown[0]] == ["/again", "/change", "/size", "/steps", "/model", "/quit"]
+    assert [name for name, _ in shown[0]] == ["/again", "/change", "/size", "/steps", "/set", "/quit"]
     assert dict(shown[0])["/size"] == "Choose the size, now 1x1"
     assert "/undo" in dict(shown[1]) and "/new" in dict(shown[1])
 
 
 def test_only_what_this_model_can_do_is_listed(talk, lists):
     talk("/", model="plain")
-    assert [name for name, _ in lists[0][0]] == ["/again", "/model", "/quit"]
+    assert [name for name, _ in lists[0][0]] == ["/again", "/set", "/quit"]
 
 
-def test_a_model_that_does_something_else_asks_for_that(talk, monkeypatch):
-    became = []
-    changer = {"makes": "images", "does": ["change"]}
-    monkeypatch.setitem(CATALOG["models"], "changer", changer)
-    monkeypatch.setattr(session, "which_model", lambda *_: ("changer", "cloud"))
-    monkeypatch.setattr(session, "_become", became.append)
-    _, shown = talk("/model", "make it blue", model="plain")
-    assert "changer does something else: change only what i ask" in shown
-    command = ["session", "image", *changed("make it blue", "1.png")]
-    assert became == [[*command, "--model", "changer", "--on", "cloud"]]
+def test_any_setting_of_the_model_can_be_changed(talk):
+    made, shown = talk("/set steps = 4", "/set", "cfg=2", "/set what", "a cat")
+    assert made[1:] == [["a cat", "--set", "steps=4", "--set", "cfg=2"]]
+    assert "Write it as <name>=<value>" in shown
 
 
 def test_each_one_says_what_the_machine_has_cost(talk, monkeypatch):
@@ -134,42 +129,21 @@ def test_each_one_says_what_the_machine_has_cost(talk, monkeypatch):
     assert "so far" not in talk("a cat")[1]
 
 
-@pytest.mark.parametrize(("row", "deleted"), [(0, []), (1, [["down"]]), (None, [])])
-def test_leaving_asks_about_the_rented_machine(talk, monkeypatch, row, deleted):
-    asked = []
-    monkeypatch.setattr(PLACES["ec2"], "so_far", lambda: "12 min, about $0.37")
+@pytest.mark.parametrize(
+    ("said", "row", "stopped"),
+    [
+        (KeyboardInterrupt(), 0, []),
+        ("/quit", 1, ["ec2"]),
+        ("/quit", None, []),
+        ("/stop", None, ["ec2"]),
+    ],
+)
+def test_leaving_asks_about_the_rented_machine(talk, monkeypatch, said, row, stopped):
+    asked, calls, up = [], [], [Up("painter", True, "$0.37 so far")]
+    monkeypatch.setattr(PLACES["ec2"], "so_far", lambda: "$0.37 so far" if up else "")
+    monkeypatch.setattr(PLACES["ec2"], "now", lambda _: up[0])
     monkeypatch.setattr(session, "pick", lambda title, options: asked.append(title) or row)
-    calls = []
-    monkeypatch.setattr(PLACES["ec2"], "main", lambda _, arguments: calls.append(arguments))
-    talk(KeyboardInterrupt(), place="ec2")
-    assert "12 min, about $0.37" in asked[0]
-    assert calls == deleted
-
-
-def test_switching_replaces_the_rented_machine_once_the_user_agrees(talk, monkeypatch):
-    calls, became, rows = [], [], [1, 0]
-    monkeypatch.setattr(session, "which_model", lambda _, models: (next(iter(models)), "ec2"))
-    monkeypatch.setattr(PLACES["ec2"], "price", lambda *_: "$1 an hour")
-    monkeypatch.setattr(session, "pick", lambda title, options: rows.pop(0))
-    monkeypatch.setattr(PLACES["ec2"], "main", lambda _, arguments: calls.append(arguments) or 0)
-    monkeypatch.setattr(session, "_become", became.append)
-    talk("/model", place="ec2")
-    assert (calls, became) == ([], [])  # they chose to stay
-    talk("/model", place="ec2")
-    assert calls == [["down"]]
-    assert became == [["ec2", "up", "plain", "--", "session", "image", "a fox"]]
-
-
-def test_switching_keeps_the_picture_that_the_last_request_began_with(talk, monkeypatch):
-    became = []
-    monkeypatch.setitem(CATALOG["models"], "other", CATALOG["models"]["painter"])
-    monkeypatch.setattr(session, "which_model", lambda *_: ("other", "home"))
-    monkeypatch.setattr(session, "_become", became.append)
-    talk("add a dog", "/model", how="change", start=Path("mine.png"))
-    expected = ["session", "image", "add a dog", "--from", "1.png", "--how", "change"]
-    assert became == [[*expected, "--model", "other", "--on", "home"]]
-
-
-def test_switching_needs_another_model(talk, monkeypatch):
-    monkeypatch.delitem(CATALOG["models"], "plain")
-    assert "There's no other model for images" in talk("/model")[1]
+    monkeypatch.setattr(session, "stop", lambda _, place: calls.append(place) or up.clear() or 0)
+    talk(said, place="ec2")
+    assert asked == ([] if said == "/stop" else ["You're leaving painter:"])
+    assert calls == stopped

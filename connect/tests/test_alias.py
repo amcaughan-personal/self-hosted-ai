@@ -34,9 +34,9 @@ def test_commands_take_either(tmp_path, monkeypatch):
             [ai, "printenv", "OPENAI_MODEL", "--model", name], capture_output=True, text=True
         )
         assert done.stdout == "x\n"
-        for command in (["local", "up", name], ["save", name, "--to", "s3"]):
+        for command in (["start", name, "--on", "local"], ["save", name, "--to", "s3"]):
             said = subprocess.run([ai, *command], capture_output=True, text=True).stderr
-            assert "long-name-7b" in said or "invalid choice" in said
+            assert "long-name-7b" in said or "invalid choice" in said or "always ready" in said
 
 
 @pytest.mark.parametrize("alias", ["plain", "short"])
