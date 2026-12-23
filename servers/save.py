@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Copy one exact version of a model, or of a container image, to S3 or to a folder.
+"""Save a copy of a model, or of its server, in a folder or a bucket. `ai save` runs this.
 
-    servers/save_model.py openai/gpt-oss-20b@<commit> /mnt/drive/gpt-oss-20b
-    servers/save_model.py docker:vllm/vllm-openai:v0.35.0@sha256:<digest> s3://bucket/vllm --frozen
+    servers/save.py model openai/gpt-oss-20b@<commit> /mnt/drive/ai/gpt-oss-20b
+    servers/save.py server <image> <build> /mnt/drive/ai/servers/gpt-oss-20b
 
-Files are streamed, so this needs no disk space of its own, and each is kept only if it matches the
-publisher's checksum. Run it again to carry on after a failure. The last thing written is
+A model's files are streamed, so this needs no disk space of its own, and each is kept only if it
+matches the publisher's checksum. Run it again to carry on after a failure. The last thing written is
 SAVED.json, the list of files and checksums: without it, the copy isn't complete.
 
-A saved image is loaded with: tar -C <folder> -c . | docker load
+A server is a Docker image, as one file, <name>.tar.zst, which `docker load` can read. <name>.json
+says which build of it that is, and is written last too.
 
-Needs only Python 3.9, plus boto3 for S3.
+A bucket is s3://<bucket>/<path> at Amazon, or https://<company's S3 address>/<bucket>/<path>.
+Needs Python 3.9, boto3 for a bucket, and for a server either zstd or Python 3.14.
 """
 
 from __future__ import annotations
@@ -18,12 +20,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
+import subprocess
 import sys
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 PART = 64 * 1024 * 1024  # S3 allows 10,000 parts per file, so files up to 640 GB
 SMALL = 1024 * 1024  # never frozen, so that licences and settings stay readable
@@ -36,20 +41,12 @@ class File(NamedTuple):
     algorithm: str  # sha256, or git (how Hugging Face identifies small files)
     checksum: str
     url: str = ""
-    image: str = ""  # the Docker Hub image to sign in for
-    content: bytes | None = None  # for files made here rather than downloaded
 
 
-def fetch(url, image="", accept="*/*", start=0):
-    request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "save-model"})
+def fetch(url, start=0):
+    request = urllib.request.Request(url, headers={"User-Agent": "save-model"})
     if start:
         request.add_header("Range", f"bytes={start}-")
-    if image:
-        # Tokens last 5 minutes, so each request gets its own. Not passed on to the download host.
-        scope = f"service=registry.docker.io&scope=repository:{image}:pull"
-        with urllib.request.urlopen(f"https://auth.docker.io/token?{scope}", timeout=60) as response:
-            token = json.load(response)["token"]
-        request.add_unredirected_header("Authorization", f"Bearer {token}")
     response = urllib.request.urlopen(request, timeout=60)
     if start and response.status != 206:
         raise OSError("the server can't resume a download")
@@ -85,41 +82,6 @@ def model_files(source):
         )
 
 
-def image_files(source):
-    """An x86 image, laid out as `docker load` expects."""
-    name, _, digest = source.partition("@")
-    image, _, tag = name.partition(":")
-    if not digest.startswith("sha256:") or not tag:
-        sys.exit(f"{source}: give the exact version, as docker:image:tag@sha256:<digest>")
-    registry = f"https://registry-1.docker.io/v2/{image}"
-    kinds = "application/vnd.oci.image.{}.v1+json, application/vnd.docker.distribution.manifest.{}v2+json"
-    accept = kinds.format("index", "list.") + ", " + kinds.format("manifest", "")
-
-    def manifest(wanted):
-        with fetch(f"{registry}/manifests/{wanted}", image, accept) as response:
-            body = response.read()
-        if f"sha256:{hashlib.sha256(body).hexdigest()}" != wanted:
-            sys.exit(f"{source}: the registry's answer doesn't match its checksum")
-        return json.loads(body)
-
-    found = manifest(digest)
-    if "manifests" in found:
-        x86 = [m for m in found["manifests"] if m.get("platform", {}).get("architecture") == "amd64"]
-        found = manifest(x86[0]["digest"])
-
-    def blob(entry):
-        checksum = entry["digest"].split(":")[1]
-        url = f"{registry}/blobs/{entry['digest']}"
-        return File(f"blobs/sha256/{checksum}", entry["size"], "sha256", checksum, url, image)
-
-    config, layers = blob(found["config"]), [blob(layer) for layer in found["layers"]]
-    contents = [{"Config": config.path, "RepoTags": [name], "Layers": [layer.path for layer in layers]}]
-    body = json.dumps(contents).encode()
-    # The same layer can appear twice.
-    yield from {file.path: file for file in [config, *layers]}.values()
-    yield File("manifest.json", len(body), "sha256", hashlib.sha256(body).hexdigest(), content=body)
-
-
 def start_digest(file):
     return hashlib.sha1(b"blob %d\0" % file.size) if file.algorithm == "git" else hashlib.sha256()
 
@@ -129,12 +91,10 @@ def parts(file):
 
     Raises instead of giving the last piece if the whole doesn't match its checksum."""
     digest = start_digest(file)
-    done, failures, piece = 0, 0, bytearray(file.content or b"")
-    digest.update(piece)
-    done += len(piece)
+    done, failures, piece = 0, 0, bytearray()
     while done < file.size:
         try:
-            with fetch(file.url, file.image, start=done) as response:
+            with fetch(file.url, start=done) as response:
                 while chunk := response.read(1024 * 1024):
                     digest.update(chunk)
                     done += len(chunk)
@@ -156,6 +116,30 @@ def parts(file):
     yield bytes(piece)
 
 
+# zstd, for a computer that doesn't have it but has this file's Python.
+ZSTD = """
+import os, shutil, sys
+from compression import zstd
+options = {zstd.CompressionParameter.nb_workers: os.cpu_count(), zstd.CompressionParameter.checksum_flag: 1}
+with zstd.open(sys.stdout.buffer, "wb", options=options) as output:
+    shutil.copyfileobj(sys.stdin.buffer, output, 1024 * 1024)
+"""
+
+
+def image_parts(image):
+    """A Docker image as a compressed file, in PART-sized pieces. Raises if that fails partway."""
+    compress = ["zstd", "-T0", "-q", "-c"] if shutil.which("zstd") else [sys.executable, "-c", ZSTD]
+    with (
+        subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE) as made,
+        subprocess.Popen(compress, stdin=made.stdout, stdout=subprocess.PIPE) as small,
+    ):
+        made.stdout.close()  # so that it stops if the other does
+        while piece := small.stdout.read(PART):
+            yield piece
+    if made.returncode or small.returncode:
+        raise OSError(f"couldn't save the image {image}")
+
+
 class Folder:
     def __init__(self, target):
         self.root = Path(target)
@@ -171,54 +155,67 @@ class Folder:
                 digest.update(chunk)
         return digest.hexdigest() == file.checksum
 
-    def write(self, file):
-        path = self.root / file.path
+    def write(self, name, pieces, size=None):
+        path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         unfinished = path.with_name(path.name + ".unfinished")
         with unfinished.open("wb") as output:
-            for piece in parts(file):
+            for piece in pieces:
                 output.write(piece)
         unfinished.replace(path)
 
 
 class Bucket:
-    def __init__(self, target, frozen):
+    def __init__(self, target, frozen, profile):
         import boto3
+        from botocore.config import Config
 
-        self.s3 = boto3.client("s3")
-        self.bucket, _, self.prefix = target[len("s3://") :].strip("/").partition("/")
+        address = urlsplit(target)
+        elsewhere = f"{address.scheme}://{address.netloc}" if address.scheme != "s3" else None
+        # Only Amazon is sure to have these: a checksum of each part, made here, and the frozen kind.
+        self.checks = {} if elsewhere else {"ChecksumAlgorithm": "SHA256"}
+        config = Config(request_checksum_calculation="when_required") if elsewhere else None
+        self.s3 = boto3.Session(profile_name=profile).client("s3", endpoint_url=elsewhere, config=config)
+        path = address.path if elsewhere else address.netloc + address.path
+        self.bucket, _, self.prefix = path.strip("/").partition("/")
         self.frozen = frozen
 
     def has(self, file):
-        """Is it there? Only by size: models.sh never saves over another version."""
+        """Is it there? Only by size: `ai save` never saves over another version."""
         prefix = f"{self.prefix}/{file.path}"
         found = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=prefix, MaxKeys=1).get("Contents", [])
         return any(item["Key"] == prefix and item["Size"] == file.size for item in found)
 
-    def write(self, file):
-        where = {"Bucket": self.bucket, "Key": f"{self.prefix}/{file.path}"}
-        frozen = self.frozen and file.size > SMALL
-        # S3 checks each part against a checksum made here. Nothing appears in the bucket until the
-        # upload is completed, which is after the whole file's checksum has been checked.
-        kind = {"StorageClass": "DEEP_ARCHIVE" if frozen else "STANDARD", "ChecksumAlgorithm": "SHA256"}
+    def write(self, name, pieces, size=None):
+        where = {"Bucket": self.bucket, "Key": f"{self.prefix}/{name}"}
+        frozen = self.frozen and (size is None or size > SMALL)
+        kind = {**self.checks, **({"StorageClass": "DEEP_ARCHIVE"} if frozen else {})}
+        # Nothing appears in the bucket until the upload is completed, which is after the whole file's
+        # checksum has been checked.
         upload = {**where, "UploadId": self.s3.create_multipart_upload(**where, **kind)["UploadId"]}
         try:
             sent = []
-            for number, piece in enumerate(parts(file), start=1):
-                answer = self.s3.upload_part(
-                    **upload, PartNumber=number, Body=piece, ChecksumAlgorithm="SHA256"
-                )
-                sent.append({"PartNumber": number, **{k: answer[k] for k in ("ETag", "ChecksumSHA256")}})
+            for number, piece in enumerate(pieces, start=1):
+                answer = self.s3.upload_part(**upload, PartNumber=number, Body=piece, **self.checks)
+                kept = {k: answer[k] for k in ("ETag", "ChecksumSHA256") if k in answer}
+                sent.append({"PartNumber": number, **kept})
             self.s3.complete_multipart_upload(**upload, MultipartUpload={"Parts": sent})
         except BaseException:
             self.s3.abort_multipart_upload(**upload)
             raise
 
 
-def save(source, target, frozen=False, at_once=8):
-    is_image = source.startswith("docker:")
-    files = list(image_files(source[len("docker:") :]) if is_image else model_files(source))
-    place = Bucket(target, frozen) if target.startswith("s3://") else Folder(target)
+def open_place(target, frozen=False, profile=None):
+    return Bucket(target, frozen, profile) if "://" in target else Folder(target)
+
+
+def write_listing(place, name, listing):
+    body = json.dumps(listing, indent=1).encode()
+    place.write(name, [body], len(body))
+
+
+def save_model(source, place, at_once=8):
+    files = list(model_files(source))
     total = sum(file.size for file in files)
     print(f"{source}: {len(files)} files, {total / 1e9:.1f} GB", flush=True)
     started, copied = time.time(), 0
@@ -226,7 +223,7 @@ def save(source, target, frozen=False, at_once=8):
     def copy(file):
         if place.has(file):
             return file, 0
-        place.write(file)
+        place.write(file.path, parts(file), file.size)
         return file, file.size
 
     with ThreadPoolExecutor(at_once) as pool:
@@ -241,24 +238,44 @@ def save(source, target, frozen=False, at_once=8):
             pool.shutdown(wait=False, cancel_futures=True)
             raise
 
-    listing = {
-        "source": source,
-        "bytes": total,
-        "files": [
-            {"path": f.path, "bytes": f.size, "algorithm": f.algorithm, "checksum": f.checksum} for f in files
-        ],
-    }
-    body = json.dumps(listing, indent=1).encode()
-    place.write(File("SAVED.json", len(body), "sha256", hashlib.sha256(body).hexdigest(), content=body))
-    print(f"saved {source} to {target}", flush=True)
+    listed = [
+        {"path": f.path, "bytes": f.size, "algorithm": f.algorithm, "checksum": f.checksum} for f in files
+    ]
+    write_listing(place, "SAVED.json", {"source": source, "bytes": total, "files": listed})
+    print(f"saved the model {source}", flush=True)
+
+
+def save_server(image, build, place, name):
+    total = 0
+
+    def counted():
+        nonlocal total
+        for piece in image_parts(image):
+            total += len(piece)
+            yield piece
+
+    print(f"saving the server {image}", flush=True)
+    place.write(f"{name}.tar.zst", counted())
+    write_listing(place, f"{name}.json", {"build": build, "image": image, "bytes": total})
+    print(f"saved the server {image}: {total / 1e9:.1f} GB", flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("source")
-    parser.add_argument("target")
-    parser.add_argument("--frozen", action="store_true", help="S3 only: Glacier Deep Archive")
-    arguments = parser.parse_args()
-    save(arguments.source, arguments.target, arguments.frozen)
+    what = parser.add_subparsers(dest="what", required=True)
+    model, server = what.add_parser("model"), what.add_parser("server")
+    model.add_argument("source")
+    server.add_argument("image")
+    server.add_argument("build")
+    for command in (model, server):
+        command.add_argument("target")
+        command.add_argument("--frozen", action="store_true", help="only at Amazon: Glacier Deep Archive")
+        command.add_argument("--profile", help="whose keys to use, from ~/.aws/credentials")
+    given = parser.parse_args()
+    if given.what == "model":
+        save_model(given.source, open_place(given.target, given.frozen, given.profile))
+    else:
+        parent, _, name = given.target.rpartition("/")
+        save_server(given.image, given.build, open_place(parent, given.frozen, given.profile), name)

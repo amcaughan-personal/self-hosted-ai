@@ -1,14 +1,15 @@
 # Where models can run. Each model has a folder in models/. `ai <agent> --model <name> --on <backend>`
 # joins the two (connect/); agents and tasks never name either.
 
-# Where to look for a model's files, in this order. The first that has the exact version is used, so a
-# place that's down or has dropped a model is passed over.
-#   "s3://<bucket>"  copies made by servers/models.sh. Only machines rented from AWS look there: copying out
-#                    of AWS costs money. {account} is your AWS account's number
-#   "<folder>"       copies made by servers/save_model.py, such as on an external drive. Only this computer
-#                    looks there
-#   "hugging-face"   where they're published
-sources = ["s3://self-hosted-ai-models-{account}", "hugging-face"]
+# A place that keeps copies of models and their servers, which `ai save` makes. Starting a model looks in
+# these, in this order, for the exact version of each, and then where it's published.
+#   at       a bucket at Amazon: "s3://<bucket>". {account} is your AWS account's number
+#            a bucket at any other company: "https://<their S3 address>/<bucket>"
+#            a folder, such as on an external drive: "/mnt/drive/ai"
+#   profile  for another company's: whose keys to use, from ~/.aws/credentials
+# Rented AWS machines use the buckets at Amazon. This computer uses the rest: copying out of Amazon costs money.
+[storage.s3]
+at = "s3://self-hosted-ai-models-{account}"
 
 # A place that serves models: anything that speaks the OpenAI chat API.
 #   base_url  where it is
@@ -28,21 +29,6 @@ context = 32768 # set in servers/ollama.sh
 [backends.ec2]
 base_url = "http://localhost:8000/v1"
 
-# Kept in case they disappear, though nothing here can run them.
-[archive."deepseek-v4.1-flash"]
-source = "deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaad349c28fa53ee02584ff0b48c1728522"
-saved = "frozen"
-
-# The servers that the models here use. An image's source is docker:<image>:<tag>@<digest>. To use a saved
-# one, load it as servers/save_model.py says, and take the @<digest> out of the Dockerfile's FROM.
-[archive."vllm-omni-0.34.0"]
-source = "docker:vllm/vllm-omni:v0.34.0@sha256:9ebe23bf849e2cc2c0d474db6fbb964ca81ba0cee912b8c21b4bd38b5d1c0791"
-saved = "frozen"
-
-[archive.vllm-qwen4]
-source = "docker:vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286"
-saved = "frozen"
-
-[archive."vllm-0.35.0"]
-source = "docker:vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56"
-saved = "frozen"
+# Names for models that nothing here can run, so that `ai save` can keep them in case they disappear.
+[archive]
+"deepseek-v4.1-flash" = "deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaad349c28fa53ee02584ff0b48c1728522"

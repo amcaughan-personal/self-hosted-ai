@@ -12,12 +12,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from connect import image, menu, speech, video, writer
+from connect import image, menu, speech, storage, video, writer
 from connect.actions import NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, load_catalog, makes, served
 from connect.drill import connections, drill, find_tasks
-from connect.serving import saved, serving
+from connect.serving import serving
 from connect.session import Session
 from connect.transcribe import transcribe
 from connect.where import PLACES, places, price, resolve, running
@@ -37,6 +37,8 @@ Usage:
   ai transcribe <recording>  write down what's said in it
   ai ec2           run one of our own models on a rented GPU machine: `ai ec2 help`
   ai local         run a model on this computer: `ai local help`
+  ai save <model>  keep a copy of a model and its server: `ai save --help`
+  ai saved         what's saved, and where
   ai drill         run the same checked tasks on every model and backend, and compare
   ai help          show this
 
@@ -144,9 +146,13 @@ def main() -> None:
     if command == ["models"]:
         print(_models(catalog))
         return
-    if command[0] in ("serving", "saved"):  # for the scripts in servers/, so not in the help
+    if command[0] == "save":
+        sys.exit(storage.save(catalog, command[1:]))
+    if command[0] == "saved":
+        sys.exit(storage.saved(catalog))
+    if command[0] == "serving":  # for the scripts in servers/, so not in the help
         try:
-            print(serving(catalog, *command[1:]) if command[0] == "serving" else saved(catalog))
+            print(serving(catalog, *command[1:]))
         except ValueError as error:
             sys.exit(f"ai: {error}")
         return

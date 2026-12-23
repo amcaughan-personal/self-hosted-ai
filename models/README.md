@@ -51,6 +51,3 @@ For one that we can run ourselves:
 - `serve`: the GPU memory (`gpu_memory`) and ordinary memory (`memory`) it needs, in GB. `server` is the script in
   `servers/` that runs it: `vllm` if it isn't given, or `container` for a small one whose `Dockerfile` is its
   whole server. That one runs only on this computer.
-- `saved`: keep our own copy, for a model that might be withdrawn (`servers/models.sh save <model>`).
-  `ready`, or `frozen`, which is far cheaper but takes 12 to 48 hours to read and is billed for at least
-  180 days. Without this, it's downloaded from its source each time.

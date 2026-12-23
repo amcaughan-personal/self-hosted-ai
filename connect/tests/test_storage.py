@@ -1,0 +1,101 @@
+"""`ai save` and `ai saved`, with a folder. test_ec2.py has the machine that saves to Amazon, and
+test_copies.py how what's saved is used."""
+
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+from folders import write
+
+SOURCE = "maker/model@" + "a" * 40
+MODEL = {"source": SOURCE, "serve": {"gpu_memory": 1}}
+
+
+@pytest.fixture
+def ai(tmp_path):
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    storage = {"drive": {"at": str(drive)}, "gone": {"at": str(tmp_path / "nowhere")}}
+    small = {"source": SOURCE, "serve": {"server": "container"}}
+    models = {"big": MODEL, "small": small, "rented": {"ids": {"api": "x"}}}
+    write(tmp_path, {"storage": storage, "archive": {"huge": SOURCE}, "models": models})
+    for name in ("big", "small"):
+        (tmp_path / "models" / name / "Dockerfile").write_text("FROM x")
+    # An image is its build, and saving one gives that.
+    (tmp_path / "docker").write_text("""#!/bin/sh
+case "$1" in
+  image) cat "$STATE/image" 2>/dev/null ;;
+  build) [ ! -e "$STATE/broken" ] || exit 1
+    for a; do case "$a" in build=*) echo "${a#build=}" >"$STATE/image" ;; esac; done ;;
+  save) cat "$STATE/image"; [ ! -e "$STATE/cut" ] ;;
+esac
+""")
+    (tmp_path / "docker").chmod(0o755)
+
+    def run(*arguments):
+        env = os.environ | {
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "AI_CONFIG": str(tmp_path),
+            "STATE": str(tmp_path),
+        }
+        return subprocess.run([shutil.which("ai"), *arguments], env=env, capture_output=True, text=True)
+
+    return run
+
+
+def keep_model(tmp_path, name="big", source=SOURCE):
+    (tmp_path / "drive" / name).mkdir()
+    (tmp_path / "drive" / name / "SAVED.json").write_text(json.dumps({"source": source, "bytes": 2e9}))
+
+
+def test_a_server_is_saved_once_and_again_when_it_changes(ai, tmp_path):
+    keep_model(tmp_path)
+    done = ai("save", "big", "--to", "drive")
+    assert "drive already has big's model" in done.stdout and done.returncode == 0
+    listing = json.loads((tmp_path / "drive/servers/big.json").read_text())
+    assert listing["build"] == (tmp_path / "image").read_text().strip()
+    assert listing["bytes"] == (tmp_path / "drive/servers/big.tar.zst").stat().st_size
+    assert "already has big's server" in ai("save", "big", "--to", "drive").stdout
+
+    (tmp_path / "models/big/Dockerfile").write_text("FROM y")
+    assert "server  0.0 GB, another version, so it isn't used" in ai("saved").stdout
+    assert "saved the server" in ai("save", "big", "--to", "drive", "--only", "server").stdout
+    assert json.loads((tmp_path / "drive/servers/big.json").read_text())["build"] != listing["build"]
+
+
+@pytest.mark.parametrize("problem", ["broken", "cut"])
+def test_a_server_that_isnt_whole_isnt_kept(ai, tmp_path, problem):
+    (tmp_path / problem).touch()
+    assert ai("save", "small", "--to", "drive").returncode == 1
+    assert not list((tmp_path / "drive").rglob("*.json"))
+    assert not list((tmp_path / "drive").rglob("*.zst"))
+
+
+def test_another_version_of_a_model_is_never_replaced(ai, tmp_path):
+    keep_model(tmp_path, source="maker/model@old")
+    done = ai("save", "big", "--to", "drive")
+    assert "another version of big" in done.stderr and "first delete" in done.stderr
+    assert not (tmp_path / "drive/servers").exists()
+
+
+def test_what_cant_be_saved_is_refused(ai):
+    assert "nothing says where 'rented' comes from" in ai("save", "rented", "--to", "drive").stderr
+    assert "small has no model of its own" in ai("save", "small", "--to", "drive", "--only", "model").stderr
+    assert "has no server" in ai("save", "huge", "--to", "drive", "--only", "server").stderr
+    assert "invalid choice" in ai("save", "big", "--to", "moon").stderr
+    assert "only a storage at Amazon can freeze" in ai("save", "big", "--to", "drive", "--frozen").stderr
+    assert "nowhere isn't there" not in ai("save", "big", "--to", "drive", "--frozen").stderr
+
+
+def test_the_list_says_whats_saved_and_what_isnt(ai, tmp_path):
+    keep_model(tmp_path)
+    keep_model(tmp_path, "stranger")
+    ai("save", "small", "--to", "drive")
+    listed = ai("saved")
+    assert "big                      model   2.0 GB\n" in listed.stdout
+    assert "stranger                 model   2.0 GB, no model here uses it" in listed.stdout
+    assert "small                    server  0.0 GB\n" in listed.stdout
+    assert "Not saved: big (server)\n" in listed.stdout
+    assert "can't look in gone" in listed.stderr and listed.returncode == 1

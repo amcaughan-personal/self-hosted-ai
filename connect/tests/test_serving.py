@@ -9,7 +9,7 @@ import pytest
 from folders import write
 
 from connect.catalog import load_catalog
-from connect.serving import saved, serving
+from connect.serving import serving
 
 REPO = Path(__file__).parents[2]
 CATALOG = load_catalog(REPO)
@@ -56,25 +56,15 @@ def test_the_container_is_started_with_what_the_model_says(tmp_path, copy):
         return "|".join((tmp_path / "log").read_text().splitlines())
 
     model = "/model" if copy else "a/b|--revision|c1"
-    assert up("painter").endswith(f"|self-hosted-ai-vllm:painter|{model}|--x|a b|--served-model-name|painter")
+    assert up("painter").endswith(f"|self-hosted-ai:painter|{model}|--x|a b|--served-model-name|painter")
     assert (tmp_path / "built/Dockerfile").read_text() == "FROM painter-server"
     assert (tmp_path / "built/extra.txt").read_text() == "more"
     assert not (tmp_path / "built/prompt.md").exists()  # AWS takes only 16 KB
     text = "--max-model-len|9|--enable-auto-tool-choice"
-    assert up("writer").endswith(
-        f"|self-hosted-ai-vllm:writer|{model}|--x|a b|--served-model-name|writer|{text}"
-    )
+    assert up("writer").endswith(f"|self-hosted-ai:writer|{model}|--x|a b|--served-model-name|writer|{text}")
 
 
 def test_a_model_without_a_server_says_where_to_write_it(tmp_path):
     write(tmp_path, {"models": {"mine": {"source": "a/b@c1", "serve": {"gpu_memory": 1}}}})
     with pytest.raises(ValueError, match=f"write {tmp_path}/models/mine/Dockerfile"):
         serving(load_catalog(tmp_path), "mine")
-
-
-def test_what_to_save_includes_the_archive_but_not_the_rest():
-    lines = [line.split() for line in saved(CATALOG).splitlines()]
-    storage = {name: kind for name, kind, _ in lines}
-    assert storage["qwen4-35b"] == "ready"
-    assert storage["deepseek-v4.1-flash"] == "frozen"
-    assert "gpt-oss-20b" not in storage

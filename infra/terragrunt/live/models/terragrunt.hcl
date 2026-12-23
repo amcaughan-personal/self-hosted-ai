@@ -1,4 +1,4 @@
-# The bucket of saved models. models/ says what goes in it.
+# The bucket of saved models and servers. `ai save` puts them in it.
 include "root" {
   path = find_in_parent_folders("root.hcl")
 }

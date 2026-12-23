@@ -272,38 +272,47 @@ It can't be forgotten about. Whichever comes first deletes it:
 It has no open ports. The connection is an AWS Session Manager tunnel, which needs an AWS session
 and [its plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 
-Nothing on the machine is kept, so each one starts by fetching the model. `sources` in
-`config.toml` lists where to look, in order: our saved copies (below), then Hugging Face. The first that has
-the exact version in `model.toml` is used, so one that's down, or has dropped the model, is passed over.
+Nothing on the machine is kept, so each one starts by fetching the model and its server: from our saved
+copies (below) if they have the exact version, and otherwise from where they're published.
 
 `servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
-its own NVIDIA GPU, `ai local` runs it. It looks in the
-same list, which can also have a folder of your own (below).
+its own NVIDIA GPU, `ai local` runs it.
 
-## Saved models
+## Saved copies
 
-Open models can be withdrawn, so the ones worth keeping are copied to a private S3 bucket.
-They're the ones marked `saved` in their `model.toml`, or under `archive` in `config.toml`, each at an exact version.
+Open models can be withdrawn, and so can the servers that run them. To keep a copy of either:
 
 ```bash
-servers/models.sh save qwen4-35b     # copy one in, with a small rented machine
-servers/models.sh list               # what's saved
+ai save qwen4-35b --to s3                    # the model and its server
+ai save qwen4-35b --to s3 --only server      # or one of them
+ai saved                                     # what's saved, where, and what isn't
 ```
 
-A rented machine uses a copy only if it's of the version in `model.toml`. Each file is kept only if it
-matches its publisher's checksum. Models too big to run here can be
-`frozen` (S3 Glacier Deep Archive): about $1 a month per 1,000 GB, but reading one takes 12 to 48
-hours and costs extra, and it's billed for at least 180 days even if deleted sooner.
-
-For a copy that doesn't depend on AWS either, on an external drive:
-`servers/save_model.py <its source> /mnt/drive/<name>`. It needs only Python. To have this computer look there
-first, list the drive in `~/.config/ai/config.toml`:
+`s3` is a **storage**, one of the places listed in `config.toml`. Add your own there, or in
+`~/.config/ai/config.toml`:
 
 ```toml
-sources = ["/mnt/drive", "hugging-face"]
+[storage.drive]                                          # a folder
+at = "/mnt/drive/ai"
+
+[storage.backblaze]                                      # a bucket at any company that copies Amazon's S3
+at = "https://s3.us-west-004.backblazeb2.com/my-bucket"
+profile = "backblaze"                                    # whose keys to use, from ~/.aws/credentials
 ```
 
-It saves the servers too, from their `source` under `archive` in `config.toml`.
+A model that starts looks for its files and its server separately, in each storage in turn, and uses a copy
+only if it's of the exact version here. What none of them has comes from where it's published.
+
+- **Rented AWS machines** use the buckets at Amazon, and this computer uses the rest, because copying out of
+  Amazon costs money.
+- **Saving to Amazon** is done by a small rented machine, for about $0.25 an hour, which deletes itself.
+  Saving anywhere else is done by this computer.
+- **A model's files** are kept only if they match their publisher's checksums.
+- **A server** is one Docker image, about 10 GB. Without this repo, `docker load -i <model>.tar.zst` reads it.
+  `whisper-large-v3-turbo`'s has the model in it, and is built for the processor of the computer that
+  saved it, so it may not run on another.
+- **`--frozen`** is for models too big to run here (S3 Glacier Deep Archive): about $1 a month per 1,000 GB,
+  but reading one takes 12 to 48 hours and costs extra, and it's billed for at least 180 days.
 
 ## Adding things
 
@@ -434,7 +443,8 @@ config.toml    the backends
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
 servers/       what starts a model's server: vllm.sh, on a rented machine or this one, and
-               ollama.sh and container.sh, on this one without a GPU. models.sh keeps copies of models
+               ollama.sh and container.sh, on this one without a GPU. storage.sh finds saved copies, and
+               save.py makes them
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/ec2: what a rented GPU
                machine starts from (its settings and roles; the machine itself is `ai ec2`'s).
