@@ -141,13 +141,12 @@ def _end_cleanly() -> None:
         signal.signal(stop, lambda *_: sys.exit(1))
 
 
-def running() -> str | None:
+def running() -> list[str]:
     """The model on the rented machine, if there is one and AWS says so."""
     try:
-        machine = _find_machine()
+        return [machine.model for machine in _find_machines()]
     except Ec2Error:
-        return None
-    return machine.model if machine else None
+        return []
 
 
 def so_far() -> str:
@@ -335,10 +334,18 @@ def _status(address: str) -> None:
 # --- Starting and deleting it
 
 
+def _smallest(needs: dict[str, Any]) -> Size | None:
+    big_enough = (
+        size
+        for size in SIZES
+        if size.gpu_memory >= needs["gpu_memory"] and size.memory >= needs.get("memory", 0)
+    )
+    return next(big_enough, None)
+
+
 def _size_for(model: str, needs: dict[str, Any]) -> Size:
-    for size in SIZES:
-        if size.gpu_memory >= needs["gpu_memory"] and size.memory >= needs.get("memory", 0):
-            return size
+    if size := _smallest(needs):
+        return size
     raise Ec2Error(f"{model} needs a bigger machine than any listed in ec2.py")
 
 
@@ -349,8 +356,13 @@ def _dollars(machine_type: str, hours: float) -> str:
     raise Ec2Error(f"no price for {machine_type}")
 
 
-def price(model: str, needs: dict[str, Any]) -> str:
-    return f"{_dollars(_size_for(model, needs).type, 1)} an hour"
+def fits(needs: dict[str, Any]) -> bool:
+    return _smallest(needs) is not None
+
+
+def price(needs: dict[str, Any]) -> str:
+    size = _smallest(needs)
+    return f"{_dollars(size.type, 1)} an hour" if size else ""
 
 
 def _boot_script(model: str, container: str) -> str:

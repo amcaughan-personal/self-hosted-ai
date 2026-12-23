@@ -29,7 +29,8 @@ from typing import Any
 import yaml
 
 from connect.agents import launch_task
-from connect.catalog import Connection, makes, places, resolve
+from connect.catalog import Connection, makes
+from connect.where import places, resolve
 
 
 @dataclass(frozen=True)

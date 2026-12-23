@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from connect.catalog import makes
-from connect.running import running
+from connect.where import running
 
 
 @dataclass(frozen=True)

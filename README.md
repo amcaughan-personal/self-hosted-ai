@@ -288,6 +288,9 @@ backends:
     key: {env: SOME_COMPANY_API_KEY}
 ```
 
+**A place that `ai` can start models in**, as it does on a rented machine, also needs a Python module that
+does what `connect/src/connect/place.py` lists, and a line in `where.py`. Nothing else has to change.
+
 **A model** is a folder in `models/`, whose `model.yaml` has its name on each backend that has it
 ([what else can go in it](models/README.md)). On Bedrock, the leading open
 models work this way (Kimi, GLM, DeepSeek, Qwen, MiniMax, gpt-oss, Mistral). Amazon's Nova doesn't:

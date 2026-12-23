@@ -9,8 +9,9 @@ import pytest
 from folders import write
 
 from connect.agents import launch, launch_task
-from connect.catalog import load_catalog, places, resolve
+from connect.catalog import load_catalog
 from connect.drill import check, connections, drill
+from connect.where import places, resolve
 
 REPO = Path(__file__).parents[2]
 

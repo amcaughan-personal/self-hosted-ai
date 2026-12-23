@@ -13,7 +13,8 @@ from PIL import Image
 
 from connect import __main__ as cli
 from connect import files, video
-from connect.catalog import load_catalog, resolve
+from connect.catalog import load_catalog
+from connect.where import resolve
 
 CATALOG = {
     "backends": {"ec2": {"base_url": "http://localhost:1/v1"}},

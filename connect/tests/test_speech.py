@@ -7,8 +7,8 @@ import pytest
 
 from connect import __main__ as cli
 from connect import files
-from connect.catalog import resolve
 from connect.speech import make, seconds
+from connect.where import resolve
 
 CATALOG = {
     "backends": {"ec2": {"base_url": "http://localhost:1/v1"}},
