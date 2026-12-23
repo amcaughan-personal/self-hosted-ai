@@ -1,4 +1,5 @@
 # Speaks: ai speech
+alias = "vox"
 about = "many languages, and can copy a voice"
 makes = "speech"
 does = ["new", "copy-voice"]
