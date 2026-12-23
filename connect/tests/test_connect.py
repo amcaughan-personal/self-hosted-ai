@@ -210,25 +210,12 @@ PRICED = {
 }
 
 
-def test_what_a_drill_cost_is_worked_out_from_the_tokens(tmp_path, monkeypatch, task):
-    agent = tmp_path / "bin" / "run-task"
-    agent.parent.mkdir()
-    agent.write_text(FAKE_AGENT.replace("\n", "\necho '--- tokens: 1000 in, 100 out'\n", 1))
-    agent.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{agent.parent}:{os.environ['PATH']}")
-    ready = [resolve(PRICED, "paid", "api"), resolve(PRICED, "other", "api")]
-    [paid], [other] = drill("run-task", [task], ready, timeout=10)
-    assert paid.cost == pytest.approx(0.003)
-    assert other.cost is None
-
-
 def test_agents_are_told_the_price():
     _, env = launch(["opencode"], resolve(PRICED, "paid", "api"))
-    assert json.loads(env["AI_PRICE"]) == {"input": 2.0, "output": 10.0}
     told = json.loads(env["OPENCODE_CONFIG_CONTENT"])["providers"]["api"]["models"]["paid"]["cost"]
     assert told == {"input": 2.0, "output": 10.0, "cache": {"read": 2.0, "write": 2.0}}
     _, env = launch(["opencode"], resolve(PRICED, "other", "api"))
-    assert "AI_PRICE" not in env and '"cost"' not in env["OPENCODE_CONFIG_CONTENT"]
+    assert '"cost"' not in env["OPENCODE_CONFIG_CONTENT"]
 
 
 def test_a_drill_of_everything_asks_before_it_costs_money(tmp_path, monkeypatch):

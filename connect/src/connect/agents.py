@@ -22,8 +22,6 @@ def launch(command: list[str], connection: Connection) -> Launch:
         "OPENAI_API_KEY": connection.api_key,
         "OPENAI_MODEL": connection.model_id,
     }
-    if connection.price:
-        env["AI_PRICE"] = json.dumps(connection.price)  # for run-task, to say what it cost
     if adapter := ADAPTERS.get(command[0]):
         command, extra = adapter(command, connection)
         env |= extra

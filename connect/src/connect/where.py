@@ -54,6 +54,7 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
         api_key=api_key(backend, entry.get("key")),
         settings=models[model].get("settings", {}),
         price=models[model].get("price", {}).get(backend, {}),
+        limit=models[model].get("limit", Connection.limit),
         voice=models[model].get("voice", ""),
     )
 

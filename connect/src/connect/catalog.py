@@ -20,6 +20,7 @@ class Connection:
     api_key: str = field(repr=False)
     settings: dict[str, Any] = field(default_factory=dict)  # sent with every request, unless it makes text
     price: dict[str, float] = field(default_factory=dict)  # dollars per million tokens, if it charges by them
+    limit: float = 5.0  # dollars that a session may cost, if it does
     voice: str = ""  # how to put a description of the voice in the text, for a model that needs that
 
 
@@ -50,12 +51,6 @@ def full_name(catalog: dict[str, Any], name: str) -> str:
 def short_name(catalog: dict[str, Any], model: str) -> str:
     """What to call a model: its alias, if it has one."""
     return catalog["models"].get(model, {}).get("alias", model)
-
-
-def dollars(price: dict[str, float], tokens_in: int, tokens_out: int) -> float:
-    """The most that many tokens cost. Some backends charge more to keep a prompt, and less to reuse it."""
-    most = max(price["input"], price.get("cache_write", 0))
-    return (tokens_in * most + tokens_out * price["output"]) / 1e6
 
 
 def makes(catalog: dict[str, Any], model: str) -> str:

@@ -11,12 +11,10 @@ otherwise.
 Configuration (environment variables):
 - `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`: the model, on any server that speaks the
   OpenAI chat API
-- `AI_PRICE`: optional, dollars per million tokens, as JSON: {"input": 1, "output": 3}
 - AWS credentials and `AWS_REGION`, for S3 workspaces
 """
 
 import argparse
-import json
 import os
 import sys
 from pathlib import Path
@@ -48,10 +46,6 @@ def main() -> None:
     calls = {name: m.call_count for name, m in result.metrics.tool_metrics.items()}
     print(f"\n--- model {os.environ['OPENAI_MODEL']}: stopped with {result.stop_reason}")
     print(f"--- tokens: {usage['inputTokens']} in, {usage['outputTokens']} out")
-    if price := json.loads(os.environ.get("AI_PRICE", "null")):  # dollars per million tokens, from `ai`
-        most = max(price["input"], price.get("cache_write", 0))  # keeping a prompt can cost more
-        cost = (usage["inputTokens"] * most + usage["outputTokens"] * price["output"]) / 1e6
-        print(f"--- cost: at most ${cost:.4f}")
     print(f"--- tool calls: {calls or 'none'}")
     sys.exit(0 if result.stop_reason == "end_turn" else 1)
 
