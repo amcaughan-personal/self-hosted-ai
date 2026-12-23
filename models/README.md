@@ -27,6 +27,8 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 - `default`: `true` for the one to use when `--model` isn't given. One for each thing that models make.
 - `ids`: what each backend that has it calls it. The first is used when `--on` isn't given. A model with
   `serve` is also on `ec2`, and on `local` if this computer has a big enough GPU.
+- `price`: for a backend that charges by the token, dollars per million: `input`, `output`, and if it has them
+  `cache_read` and `cache_write`. Without it, `ai` can't warn you or say what something cost.
 - `context`: the most tokens it can take per request.
 - `settings`: what to send with every request, for one that doesn't write text. Those under the name
   of something it `does` are only for that.

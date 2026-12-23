@@ -9,6 +9,7 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from connect.catalog import Connection
 
@@ -21,6 +22,8 @@ def launch(command: list[str], connection: Connection) -> Launch:
         "OPENAI_API_KEY": connection.api_key,
         "OPENAI_MODEL": connection.model_id,
     }
+    if connection.price:
+        env["AI_PRICE"] = json.dumps(connection.price)  # for run-task, to say what it cost
     if adapter := ADAPTERS.get(command[0]):
         command, extra = adapter(command, connection)
         env |= extra
@@ -56,6 +59,15 @@ def launch_task(
             raise ValueError(f"the drill doesn't know how to run {agent!r} (it knows: run-task, opencode)")
 
 
+def _cost(price: dict[str, float]) -> dict[str, Any]:
+    """In OpenCode's format. Kept tokens cost as much as any others, unless the price says otherwise."""
+    kept = {
+        "read": price.get("cache_read", price["input"]),
+        "write": price.get("cache_write", price["input"]),
+    }
+    return {"input": price["input"], "output": price["output"], "cache": kept}
+
+
 def _opencode(command: list[str], connection: Connection) -> Launch:
     """OpenCode 2 (https://opencode.ai/docs/config). Adds to your own OpenCode settings."""
     config = {
@@ -77,6 +89,8 @@ def _opencode(command: list[str], connection: Connection) -> Launch:
                             "context": connection.context,
                             "output": min(16_384, connection.context // 4),
                         },
+                        # So that it shows what a session has cost.
+                        **({"cost": _cost(connection.price)} if connection.price else {}),
                     }
                 },
             }

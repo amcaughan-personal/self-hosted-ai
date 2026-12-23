@@ -17,6 +17,7 @@ from connect.actions import NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, full_name, load_catalog, makes, served, short_name
 from connect.drill import connections, drill, find_tasks
+from connect.place import ask
 from connect.serving import serving
 from connect.session import Session
 from connect.transcribe import transcribe
@@ -97,6 +98,7 @@ The drill:
     --agent opencode      drill OpenCode instead of run-task
     --times <n>           run each task n times: models don't give the same answer every time
     --timeout <seconds>   how long one run may take (default: 600)
+  Without --model, it asks first if any of them cost money.
   Uses the tasks in tasks/ that say what they should produce. Backends that don't answer are
   skipped. Exits with 1 if anything failed, or if there was nothing to run.
 
@@ -442,14 +444,25 @@ def _drill(catalog: dict[str, Any], model: str | None, backend: str | None, argu
         sys.exit(f"ai: {error}")
 
     ready, skipped = connections(catalog, model, backend)
+    paid = [c for c in ready if c.price]
+    if paid and not model:
+        names = ", ".join(f"{short_name(catalog, c.model)} on {c.backend}" for c in paid)
+        if not sys.stdin.isatty() or not sys.stderr.isatty():
+            sys.exit(f"ai: that would use {names}, which cost money. Say which one: --model <name>")
+        runs = len(tasks) * args.times
+        if not ask(f"This uses models that cost money: {names}.\n{runs} runs each, usually cents. Go ahead?"):
+            return 1
     failed = 0
     for results in drill(args.agent, tasks * args.times, ready, args.timeout):
         passed = sum(not r.problem for r in results)
         failed += len(results) - passed
         first = results[0]
         seconds = sum(r.seconds for r in results)
+        costs = [r.cost for r in results if r.cost is not None]
+        cost = f"  at most ${sum(costs):.4f}" if costs else ""
         print(
-            f"{first.model:18} {first.backend:10} {passed}/{len(results)} passed  {seconds:5.0f}s", flush=True
+            f"{first.model:18} {first.backend:10} {passed}/{len(results)} passed  {seconds:5.0f}s{cost}",
+            flush=True,
         )
         for r in results:
             if r.problem:

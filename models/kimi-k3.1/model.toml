@@ -3,5 +3,8 @@ alias = "kimi"
 about = "the most capable"
 context = 128000
 
+[price]
+bedrock = { input = 4.40, output = 22.00, cache_read = 0.22, cache_write = 5.50 }
+
 [ids]
 bedrock = "us.moonshotai.kimi-k3.1"
