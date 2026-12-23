@@ -1,17 +1,14 @@
 """For a video model that doesn't take plain sentences: a text model writes its prompt for it."""
 
-import base64
-import io
 import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
-
 from connect.catalog import Connection
 from connect.files import ask
+from connect.look import shown
 
 
 def write(
@@ -23,8 +20,7 @@ def write(
     request = json.dumps({name: values[value] for name, value in how["send"].items()}, ensure_ascii=False)
     content: list[dict[str, object]] = [{"type": "text", "text": request}]
     if start:
-        picture = f"data:image/jpeg;base64,{base64.b64encode(_small(start)).decode()}"
-        content.insert(0, {"type": "image_url", "image_url": {"url": picture}})
+        content.insert(0, {"type": "image_url", "image_url": {"url": shown(start)}})
     messages = [{"role": "system", "content": rules}, {"role": "user", "content": content}]
     body = {"model": writer.model_id, "messages": messages, "temperature": 0.2, "max_tokens": 8000}
     said = ""
@@ -35,14 +31,6 @@ def write(
             return plan
         print("  That wasn't in the right format, so it's trying again.", file=sys.stderr)
     raise RuntimeError(f"{writer.model} didn't write a usable prompt. It said: {said[:300]!r}")
-
-
-def _small(picture: Path) -> bytes:
-    """A copy that's big enough to see what's in it: Bedrock refuses big requests."""
-    copy, content = Image.open(picture).convert("RGB"), io.BytesIO()
-    copy.thumbnail((1024, 1024))
-    copy.save(content, "JPEG", quality=85)
-    return content.getvalue()
 
 
 def _plan(said: str, name: str) -> str:

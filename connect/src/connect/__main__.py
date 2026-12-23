@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from connect import image, menu, speech, storage, video, writer
+from connect import image, look, menu, speech, storage, video, writer
 from connect.actions import NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, full_name, load_catalog, makes, served, short_name
@@ -38,6 +38,7 @@ Usage:
   ai speech <text> read something aloud
   ai video <what>  make a short video
   ai transcribe <recording>  write down what's said in it
+  ai look <picture> [question]  ask about a picture
   ai ec2           run one of our own models on a rented GPU machine: `ai ec2 help`
   ai local         run a model on this computer: `ai local help`
   ai save <model>  keep a copy of a model and its server: `ai save --help`
@@ -96,6 +97,11 @@ Transcripts:
     Prints what's said in a recording or a video: add `> meeting.txt` to save it
     --subtitles            with when each part was said, as an .srt file has it
     --language <code>      such as en or de. Without it, the model works it out
+
+Looking at pictures:
+  ai look photo.jpg "what does the sign say?" [--model <name>] [--on <backend>]
+    Without a question, it describes the picture. `last` is the last one made. Without --model, it
+    uses one that's running, or else one on this computer, so the picture isn't sent anywhere
 
 The drill:
   ai drill [task...] [--model <name>] [--on <backend>]    default: every task, everywhere
@@ -170,7 +176,7 @@ def main() -> None:
         return
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
-    if make := (MAKERS | {"session": _session, "transcribe": _transcribe}).get(command[0]):
+    if make := (MAKERS | {"session": _session, "transcribe": _transcribe, "look": _look}).get(command[0]):
         try:
             make(catalog, args.model, args.on, command[1:], output)
             return
@@ -346,6 +352,27 @@ def _transcribe(
         file=sys.stderr,
     )
     print(transcribe(connection, args.recording, args.language, args.subtitles))
+
+
+def _look(
+    catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
+) -> None:
+    parser = argparse.ArgumentParser(
+        prog="ai look", usage='ai look <picture> ["<question>"] [options] (see `ai help`)'
+    )
+    parser.add_argument("picture")
+    parser.add_argument("question", nargs="?", default=look.QUESTION)
+    args = parser.parse_args(arguments)
+    picture = _picture(args.picture, output)
+    if not picture or not picture.is_file():
+        raise ValueError(f"there's no picture at {args.picture}")
+    connection = resolve(catalog, *look.choose(catalog, model, backend))
+    _start_if_needed(catalog, connection, ["look", str(picture), args.question])
+    print(f"Looking with {short_name(catalog, connection.model)} on {connection.backend}...", file=sys.stderr)
+    with metered(connection) as (use, meter):
+        print(look.look(use, picture, args.question))
+    if meter:
+        print(f"  cost about ${meter.spent:.4f}", file=sys.stderr)
 
 
 def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, start: Path | None) -> str:

@@ -25,6 +25,7 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 - `about`: a few words to choose it by.
 - `makes`: `images`, `speech`, `video` or `transcripts`, if it doesn't write text.
 - `default`: `true` for the one to use when `--model` isn't given. One for each thing that models make.
+- `sees`: `true` for a text model that can also look at pictures: `ai look`.
 - `ids`: what each backend that has it calls it. The first is used when `--on` isn't given. A model with
   `serve` is also on `ec2`, and on `local` if this computer has a big enough GPU.
 - `price`: for a backend that charges by the token, dollars per million: `input`, `output`, and if it has them
@@ -33,7 +34,7 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 - `limit`: with a `price`, the most dollars that one session may cost (default: 5). `--max-cost` changes it
   for one session.
 - `context`: the most tokens it can take per request.
-- `settings`: what to send with every request, for one that doesn't write text. Those under the name
+- `settings`: what to send with every request, for one that doesn't write text (and by `ai look`). Those under the name
   of something it `does` are only for that.
 - `does`: what it can do, if that's more than making something `new` from words. A list, or a few words
   about how it does each. For images: `new`, `change` a picture, `redraw` one in another style. For

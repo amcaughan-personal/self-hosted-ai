@@ -13,6 +13,7 @@ from typing import Any
 
 from connect.actions import ACTIONS, can
 from connect.catalog import makes, short_name
+from connect.look import QUESTION, seers
 from connect.where import places, price, running
 
 Place = tuple[str, str]  # a model, and the backend it's on
@@ -21,6 +22,8 @@ KINDS = [  # what a model makes, how the menu puts it, and its command
     ("images", "Picture", "image"),
     ("speech", "Speech", "speech"),
     ("video", "Video", "video"),
+    ("transcripts", "Write down what's said in a recording", "transcribe"),
+    ("answers", "Ask about a picture", "look"),  # by a text model that sees
 ]
 ENDINGS = {"picture": (".png", ".jpg", ".jpeg", ".webp"), "recording": (".wav", ".mp3")}
 KEYS = {
@@ -36,12 +39,8 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
     """The command for what the user chose, or nothing if they left. `output` is where pictures are saved."""
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise ValueError("the menu needs a terminal (`ai help` lists the commands)")
-    kinds = [kind for kind in KINDS if any(makes(catalog, name) == kind[0] for name in catalog["models"])]
-    active = [  # not one that this menu has nothing for
-        found
-        for found in dict.fromkeys(running(catalog))
-        if makes(catalog, found[0]) in [kind[0] for kind in KINDS]
-    ]
+    kinds = [kind for kind in KINDS if _makers(catalog, kind[0])]
+    active = list(dict.fromkeys(running(catalog)))
     titles = [title for _, title, _ in kinds]
     titles += [f"Carry on with {short_name(catalog, name)}, running on {place}" for name, place in active]
     at = len(kinds) if active else 0
@@ -49,9 +48,13 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
         while (at := pick("What would you like to do?", titles, at)) is not None:
             only = active[at - len(kinds)] if at >= len(kinds) else None
             kind = next(k for k in KINDS if k[0] == makes(catalog, only[0])) if only else kinds[at]
-            chosen = _text(catalog, only, active) if kind[0] == "text" else None
-            if kind[0] != "text":
-                chosen = _make(catalog, output, kind[0], kind[2], only, active)
+            match kind[0]:
+                case "text":
+                    chosen = _text(catalog, only, active)
+                case "transcripts" | "answers":
+                    chosen = _read(catalog, output, kind[0], kind[2], only, active)
+                case _:
+                    chosen = _make(catalog, output, kind[0], kind[2], only, active)
             if chosen:
                 return chosen
     except KeyboardInterrupt, EOFError:
@@ -59,12 +62,34 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
     return []
 
 
-def _text(catalog: dict[str, Any], only: Place | None, active: list[Place]) -> list[str] | None:
-    models = {name: catalog["models"][name].get("about", "") for name in catalog["models"]}
-    found = which_model(
-        {n: about for n, about in models.items() if makes(catalog, n) == "text"}, catalog, only, active
+def _makers(catalog: dict[str, Any], kind: str) -> dict[str, str]:
+    """The models for one of KINDS, and a few words about each."""
+    names = (
+        [n for n in catalog["models"] if makes(catalog, n) == kind] if kind != "answers" else seers(catalog)
     )
+    return {name: catalog["models"][name].get("about", "") for name in names}
+
+
+def _text(catalog: dict[str, Any], only: Place | None, active: list[Place]) -> list[str] | None:
+    found = which_model(_makers(catalog, "text"), catalog, only, active)
     return ["opencode", "--model", found[0], "--on", found[1]] if found else None
+
+
+def _read(
+    catalog: dict[str, Any], output: Path, kind: str, command: str, only: Place | None, active: list[Place]
+) -> list[str] | None:
+    """Words from a recording, or about a picture. They're printed, and that's the end."""
+    if not (start := begin_with(output, "recording" if kind == "transcripts" else "picture")):
+        return None
+    if not (found := which_model(_makers(catalog, kind), catalog, only, active)):
+        return None
+    question = (
+        input(f"What do you want to know? (Enter: {QUESTION})\n> ").strip() if kind == "answers" else ""
+    )
+    place = ["--model", short_name(catalog, found[0]), "--on", found[1]]
+    chosen = [command, str(start), *([question] if question else []), *place]
+    print(f"The same without the menu:\n  ai {shlex.join(chosen)}\n", file=sys.stderr)
+    return chosen
 
 
 def _make(

@@ -2,6 +2,7 @@
 alias = "kimi"
 about = "the most capable"
 limit = 5.00
+sees = true
 context = 128000
 
 [price]

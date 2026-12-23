@@ -130,3 +130,17 @@ def test_whats_running_is_offered_first():
     chosen, shown = press(UP, UP, *VIDEO[1:], ENTER, ENTER, "x\r", active=[("sketcher", "home")])
     assert "home, running  rough" in shown
     assert chosen == str(["session", "image", "x", "--model", "sketcher", *HOME])
+
+
+def test_reading_a_picture_or_a_recording(tmp_path):
+    seer, listener = {"sees": True, "ids": {"home": "s"}}, {"makes": "transcripts", "ids": {"home": "l"}}
+    catalog = CATALOG | {"models": {"seer": seer, "listener": listener}}
+    for name in ("fox.png", "talk.wav"):
+        (tmp_path / "made").mkdir(exist_ok=True)
+        (tmp_path / "made" / name).touch()
+    look = ["look", str(tmp_path / "made/fox.png")]
+    use = {"output": tmp_path, "catalog": catalog}
+    assert press(UP, ENTER, ENTER, "why?\r", **use)[0] == str([*look, "why?", "--model", "seer", *HOME])
+    assert press(UP, ENTER, ENTER, "\r", **use)[0] == str([*look, "--model", "seer", *HOME])
+    heard = ["transcribe", str(tmp_path / "made/talk.wav"), "--model", "listener", *HOME]
+    assert press(DOWN, ENTER, ENTER, **use)[0] == str(heard)

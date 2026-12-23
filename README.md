@@ -66,8 +66,8 @@ If it isn't running, `ai` says what a machine costs and asks before renting one.
 ai local up gpt-oss-20b -- opencode     # ai local down stops it
 ```
 
-This needs Docker. Without a big NVIDIA GPU it's slow, and `gpt-oss-20b` is the only one here for text that
-fits. With one, `ai models` shows which others can run on `local`. They also need the
+This needs Docker. Without a big NVIDIA GPU it's slow, and only `gpt-oss-20b` and `qwen3.5-4b` (which
+sees pictures) fit, for text. With one, `ai models` shows which others can run on `local`. They also need the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 
 ### Choose from a menu
@@ -174,6 +174,16 @@ This runs on this computer, without a GPU: nothing is sent anywhere or rented. I
 model, which takes a few minutes the first time. After that, it takes about half as long as the recording
 plays, and at least 20 seconds. `--language en` saves it working out the language. Only one model runs on
 this computer at a time, so starting this stops another one. `ai local down` stops it.
+
+### Ask about a picture
+
+```bash
+ai look photo.jpg
+ai look receipt.png "what's the total?"
+```
+
+This also runs on this computer, without a GPU, in under a minute once it's started. The small model that it
+uses can be wrong about details. `--model kimi` is much better, and sends the picture to Bedrock.
 
 ### If something goes wrong
 

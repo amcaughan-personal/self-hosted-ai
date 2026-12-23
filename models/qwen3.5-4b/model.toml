@@ -1,0 +1,11 @@
+# Looks at pictures on this computer, without a GPU: ai look. Too small for real coding work.
+alias = "qwen-small"
+about = "small: looks at pictures, on any computer"
+context = 128000
+sees = true
+
+[ids]
+local = "qwen3.5:4b"
+
+[settings]
+reasoning_effort = "none" # thinking first takes minutes without a GPU
