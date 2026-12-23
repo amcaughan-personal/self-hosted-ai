@@ -20,6 +20,7 @@ class Connection:
     model_id: str  # what the backend calls it
     context: int  # tokens; 0 for a model that makes images
     api_key: str = field(repr=False)
+    settings: dict[str, Any] = field(default_factory=dict)  # sent with every request for an image
 
 
 def load_catalog(path: Path) -> dict[str, Any]:
@@ -50,6 +51,7 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
         model_id=places[backend],
         context=min(context, entry.get("context", context)),
         api_key=_key(backend, entry.get("key")),
+        settings=models[model].get("settings", {}),
     )
 
 

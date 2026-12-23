@@ -155,7 +155,7 @@ boot_script() {
   cat "$here/gpu-boot.sh"
 }
 
-ready() { curl -s --max-time 5 http://localhost:8000/v1/models | grep -q "\"$model\""; }
+ready() { [[ "$(curl -s --max-time 5 http://localhost:8000/v1/models)" == *"\"$model\""* ]]; }
 
 # Sessions close after a while without traffic, and can't open until the machine has started. One
 # opened too early can hang without an error, so each gets 20 seconds to open.

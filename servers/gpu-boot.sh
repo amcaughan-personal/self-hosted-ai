@@ -9,9 +9,10 @@ cat >/opt/stop-when-idle.sh <<'IDLE'
 #!/bin/bash
 last=none
 while sleep 60; do
-  tokens=$(curl -s --max-time 10 http://localhost:8000/metrics | grep -E '^vllm:(prompt|generation)_tokens_total')
-  if [ "$tokens" != "$last" ]; then
-    last=$tokens
+  # Tokens for a model that writes, finished requests for one that makes pictures.
+  work=$(curl -s --max-time 10 http://localhost:8000/metrics | grep -E '^vllm(:(prompt|generation)_tokens|_omni:requests_success)_total')
+  if [ "$work" != "$last" ]; then
+    last=$work
     SECONDS=0
   elif [ "$SECONDS" -ge 1800 ]; then
     shutdown -h now

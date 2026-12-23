@@ -23,7 +23,12 @@ def make(
 
 
 def _make_one(connection: Connection, prompt: str, folder: Path, size: str, seed: int) -> Path:
-    body = {"model": connection.model_id, "prompt": prompt, "size": size, "seed": seed}
+    body = connection.settings | {
+        "model": connection.model_id,
+        "prompt": prompt,
+        "size": size,
+        "seed": seed,
+    }
     request = urllib.request.Request(
         f"{connection.base_url}/images/generations",
         json.dumps(body | {"response_format": "b64_json"}).encode(),

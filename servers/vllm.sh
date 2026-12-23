@@ -24,7 +24,7 @@ usage() {
 }
 
 up() { # <model>
-  local model=$1 options source place=() text=(--max-model-len "$context" --enable-auto-tool-choice)
+  local model=$1 options source place=() start=() text=(--max-model-len "$context" --enable-auto-tool-choice)
   case "$model" in
     gpt-oss-20b) options=(--tool-call-parser openai) ;;
     qwen3.8-27b) options=(--tool-call-parser qwen3_coder --reasoning-parser qwen3 --language-model-only) ;;
@@ -38,6 +38,7 @@ up() { # <model>
     z-image-turbo)
       # vLLM's sister project for models that make images and sound.
       image=vllm/vllm-omni:v0.34.0@sha256:9ebe23bf849e2cc2c0d474db6fbb964ca81ba0cee912b8c21b4bd38b5d1c0791
+      start=(vllm serve) # unlike vLLM's image, this one doesn't by itself
       options=(--omni)
       text=()
       ;;
@@ -55,7 +56,7 @@ up() { # <model>
   docker run -d --name "$name" --gpus all --ipc=host -p 127.0.0.1:8000:8000 \
     -e VLLM_NO_USAGE_STATS=1 -e HF_HUB_DISABLE_TELEMETRY=1 \
     -v "$name:/root/.cache/huggingface" "${place[@]}" "$image" \
-    "${options[@]}" --served-model-name "$model" "${text[@]}" >/dev/null
+    "${start[@]}" "${options[@]}" --served-model-name "$model" "${text[@]}" >/dev/null
   until curl -sf -o /dev/null http://localhost:8000/health; do
     if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then
       docker logs --tail 30 "$name"
