@@ -1,4 +1,4 @@
-"""`ai ec2` and servers/models.sh against a fake `aws`: no rented machine may be left without a deadline."""
+"""`ai ec2` and `ai save` against a fake `aws`: no rented machine may be left without a deadline."""
 
 import json
 import os
@@ -22,7 +22,6 @@ from connect.ec2 import Ec2
 from connect.rented import Machine
 
 REPO = Path(__file__).parents[2]
-MODELS_SH = REPO / "servers" / "models.sh"
 AI = shutil.which("ai")
 
 
@@ -178,7 +177,7 @@ def test_up_can_start_an_agent_on_the_model(ec2, server, tmp_path):
     assert (tmp_path / "type").read_text() == "g6e.xlarge\n"
     boot = (tmp_path / "user-data").read_text()
     assert "model=qwen3.8-27b" in boot
-    assert "sources=('s3://self-hosted-ai-models-123456789012' hugging-face)" in boot
+    assert "storages=('s3\ts3://self-hosted-ai-models-123456789012\t')" in boot
     assert "--served-model-name qwen3.8-27b" in boot
     assert len(boot) < 16_000  # AWS's limit
     assert subprocess.run(["bash", "-n", tmp_path / "user-data"], check=False).returncode == 0
@@ -407,38 +406,40 @@ def test_hours_are_checked_before_anything_starts(ec2, tmp_path, hours):
     assert calls(tmp_path) == ""
 
 
-def test_a_model_is_saved_by_a_machine_with_a_deadline(ec2, tmp_path):
-    script = [MODELS_SH]
-    assert "isn't marked as saved" in ec2("save", "gpt-9", script=script).stderr
+def test_copies_are_saved_by_a_machine_with_a_deadline(ec2, tmp_path):
+    ai = (AI,)
+    assert "nothing says where 'gpt-9' comes from" in ec2("save", "gpt-9", "--to", "s3", script=ai).stderr
     assert "run-instances" not in calls(tmp_path)
 
-    assert ec2("save", "qwen4-35b", "deepseek-v4.1-flash", script=script).returncode == 0
-    assert hours_left(tmp_path, "self-hosted-ai-model-saver-stop") == pytest.approx(12, abs=0.05)
+    done = ec2("save", "qwen4-35b", "voxcpm2", "--to", "s3", script=ai)
+    assert "i-0abc is saving qwen4-35b's model, qwen4-35b's server, voxcpm2's model" in done.stdout
+    assert hours_left(tmp_path) == pytest.approx(12, abs=0.05)
     boot = (tmp_path / "user-data").read_text()
     place = "s3://self-hosted-ai-models-123456789012"
-    assert re.search(rf"save_model.py Qwen/Qwen4-35B-A3B-FP8@\w{{40}} {place}/qwen4-35b\n", boot)
-    assert re.search(rf"DeepSeek-V4.1-Flash-1214@\w{{40}} {place}/deepseek-v4.1-flash --frozen\n", boot)
+    assert re.search(rf"save.py model Qwen/Qwen4-35B-A3B-FP8@\w{{40}} {place}/qwen4-35b;", boot)
+    image = "self-hosted-ai:voxcpm2"
+    server = rf"{image}\) && python3 save.py server {image} \w+ {place}/servers/voxcpm2;"
+    assert re.search(server, boot)
+    assert "dnf install -y python3-boto3 docker zstd" in boot
     assert len(boot) < 16_000  # AWS's limit
     assert subprocess.run(["bash", "-n", tmp_path / "user-data"], check=False).returncode == 0
 
 
-def test_a_saving_machine_whose_deadline_cant_be_set_is_deleted(ec2, tmp_path):
-    result = ec2("save", "qwen4-35b", script=[MODELS_SH], FAIL="create-schedule")
+def test_a_huge_model_can_be_frozen(ec2, tmp_path):
+    ec2("save", "deepseek-v4.1-flash", "--to", "s3", "--frozen", script=(AI,))
+    boot = (tmp_path / "user-data").read_text()
+    assert re.search(r"DeepSeek-V4.1-Flash-1214@\w{40} \S+/deepseek-v4.1-flash --frozen;", boot)
+    assert "docker" not in boot.split("| tar")[1]
+
+
+@pytest.mark.parametrize("action", ["create-schedule", "list-schedules"])
+def test_a_saving_machine_whose_deadline_cant_be_set_is_deleted(ec2, tmp_path, action):
+    result = ec2("save", "qwen4-35b", "--to", "s3", script=(AI,), FAIL=action)
     assert result.returncode != 0
     assert not (tmp_path / "machine").exists()
 
 
-def saved_already(tmp_path, source):
-    listing = json.dumps({"source": source, "files": []}, indent=1)
-    (tmp_path / "SAVED.json").write_text(listing)
-    aws = (tmp_path / "aws").read_text()
-    (tmp_path / "aws").write_text(
-        aws.replace('case "$2" in\n', 'case "$2" in\n  cp) cat "$STATE/SAVED.json" ;;\n', 1)
-    )
-
-
-def test_a_copy_of_another_version_isnt_saved_over(ec2, tmp_path):
-    saved_already(tmp_path, "Qwen/Qwen4-35B-A3B-FP8@" + "0" * 40)
-    assert "another version of qwen4-35b is saved" in ec2("save", "qwen4-35b", script=[MODELS_SH]).stderr
+def test_only_one_machine_saves_at_a_time(ec2, tmp_path):
+    (tmp_path / "saver").write_text("i-0fed\n")
+    assert "already saving copies (i-0fed)" in ec2("save", "qwen4-35b", "--to", "s3", script=(AI,)).stderr
     assert "run-instances" not in calls(tmp_path)
-    assert re.search(r"qwen4-35b +ready +another version", ec2("list", script=[MODELS_SH]).stdout)

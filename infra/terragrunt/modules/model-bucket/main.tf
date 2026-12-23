@@ -1,5 +1,5 @@
 # Our own copies of open models, and the role of the machine that copies them in
-# (servers/models.sh). Private and HTTPS only.
+# (`ai save`). Private and HTTPS only.
 
 data "aws_caller_identity" "current" {}
 

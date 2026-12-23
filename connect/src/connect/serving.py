@@ -1,7 +1,8 @@
 """How to run a model on a GPU of our own: its Dockerfile, and what its model.toml says. The
-scripts in servers/ read it as Bash, from `ai serving <model>` and `ai saved`."""
+scripts in servers/ read it as Bash, from `ai serving <model>`."""
 
 import base64
+import hashlib
 import io
 import shlex
 import tarfile
@@ -11,9 +12,9 @@ NOT_SENT = (".gitignore", "model.toml", "prompt.md")  # they aren't for the serv
 
 
 def serving(catalog: dict[str, Any], name: str) -> str:
-    """As Bash variables: the model's `source`, the `sources` to look for it in, the `options` to add to
-    its server's command, and `files`, the folder with its Dockerfile. All in one text, to send to a
-    rented machine."""
+    """As Bash variables: the model's `source`, the `storages` to look in for copies, the `options` to add to
+    its server's command, `files`, the folder with its Dockerfile, and `build`, which changes when they
+    do. All in one text, to send to a rented machine."""
     entry = catalog["models"].get(name)
     if not entry or "serve" not in entry:
         own = ", ".join(n for n, model in catalog["models"].items() if "serve" in model)
@@ -25,22 +26,25 @@ def serving(catalog: dict[str, Any], name: str) -> str:
     options = ["--served-model-name", *names]
     if "context" in entry:
         options += ["--max-model-len", str(entry["context"]), "--enable-auto-tool-choice"]
-    packed = io.BytesIO()
+    packed, build = io.BytesIO(), hashlib.sha256()
+    if entry["serve"].get("server") == "container":  # this kind has the model in it
+        build.update(f"{name} {entry['source']}".encode())
     with tarfile.open(fileobj=packed, mode="w:gz") as tar:
         for file in sorted(folder.iterdir()):
             if file.name not in NOT_SENT:
                 tar.add(file, arcname=file.name)
+                content = file.read_bytes()
+                build.update(f"{file.name} {len(content)} ".encode() + content)
+    storages = [
+        f"{storage}\t{place['at']}\t{place.get('profile', '')}"
+        for storage, place in catalog.get("storage", {}).items()
+    ]
     return "\n".join(
         [
             f"source={shlex.quote(entry['source'])}",
-            f"sources=({shlex.join(catalog.get('sources', ['hugging-face']))})",
+            f"storages=({shlex.join(storages)})",
             f"options=({shlex.join(options)})",
+            f"build={build.hexdigest()[:16]}",
             f"files={base64.b64encode(packed.getvalue()).decode()}",
         ]
     )
-
-
-def saved(catalog: dict[str, Any]) -> str:
-    """What to keep our own copy of, one per line: name, storage (ready or frozen), source."""
-    entries = catalog["models"] | catalog.get("archive", {})
-    return "\n".join(f"{name} {e['saved']} {e['source']}" for name, e in entries.items() if "saved" in e)

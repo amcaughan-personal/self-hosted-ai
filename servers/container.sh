@@ -2,7 +2,7 @@
 # Run a model whose Dockerfile is its whole server, reachable from this machine only. It needs nothing
 # but Docker, so it's for small models that don't need a GPU. `ai local` runs this.
 #
-#   servers/container.sh up <model>    build its Dockerfile, which gets the model too, and start it
+#   servers/container.sh up <model>    start it. The first time, it's built, which gets the model too
 #   servers/container.sh down          stop it. What was built is kept
 #
 # The server has to answer on port 8000: /health when it's ready, and /v1/models with the model's name.
@@ -10,17 +10,16 @@
 set -euo pipefail
 
 name=self-hosted-ai-container
+# shellcheck source=servers/storage.sh
+. "$(dirname "$0")/storage.sh"
 
 up() { # <model>
-  local model=$1 serving source="" files="" folder
+  local model=$1 image=self-hosted-ai:$1 serving
   serving=$(ai serving "$model")
   eval "$serving"
-  folder=$(mktemp -d)
-  base64 -d <<<"$files" | tar -xz -C "$folder"
-  docker build -t "$name:$model" --build-arg NAME="$model" --build-arg SOURCE="$source" "$folder"
-  rm -r "$folder"
+  get_server "$model" "$image"
   docker rm -f "$name" >/dev/null 2>&1 || true
-  docker run -d --name "$name" -p "127.0.0.1:${PORT:-11434}:8000" "$name:$model" >/dev/null
+  docker run -d --name "$name" -p "127.0.0.1:${PORT:-11434}:8000" "$image" >/dev/null
   until curl -sf -o /dev/null "http://localhost:${PORT:-11434}/health"; do
     if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then
       docker logs --tail 30 "$name"

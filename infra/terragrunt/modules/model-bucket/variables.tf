@@ -4,7 +4,7 @@ variable "name" {
 }
 
 variable "saver_name" {
-  description = "Name of the role for the machine that copies models in. servers/models.sh finds it by this."
+  description = "Name of the role for the machine that copies models in. `ai save` finds it by this."
   type        = string
 }
 

@@ -25,11 +25,7 @@ SERVERS = Path(__file__).parents[3] / "servers"
 REGION = "us-east-2"
 NAME = "self-hosted-ai-gpu"  # the launch template, the machine's Name tag and its role
 STOP = f"{NAME}-stop"  # the role that timers use, and how the name of each one begins
-FIND_SAVER = (  # the machine that servers/models.sh rents
-    *("ec2", "describe-instances", "--query", "Reservations[].Instances[].InstanceId", "--output", "text"),
-    *("--filters", "Name=tag:Name,Values=self-hosted-ai-model-saver"),
-    "Name=instance-state-name,Values=pending,running,stopping,stopped",
-)
+SAVER = "self-hosted-ai-model-saver"  # the Name tag and role of the machine that saves copies
 
 
 class Ec2(Rented):
@@ -42,7 +38,7 @@ class Ec2(Rented):
     ]
 
     def machines(self) -> list[Machine]:
-        found = _aws(
+        found = aws(
             *("ec2", "describe-instances", "--output", "text", "--query"),
             "Reservations[].Instances[]"
             ".[InstanceId, InstanceType, Tags[?Key==`Model`].Value | [0], LaunchTime]",
@@ -54,7 +50,7 @@ class Ec2(Rented):
     def start(self, model: str, size: Size, serving: str) -> Machine:
         boot_script = _boot_script(model, serving)
         query = ("--query", "Subnets[].SubnetId", "--output", "text")
-        subnets = _aws(
+        subnets = aws(
             "ec2", "describe-subnets", "--filters", "Name=default-for-az,Values=true", *query
         ).split()
         tags = {"Name": NAME, "Repo": "amcaughan-personal/self-hosted-ai", "Model": model}
@@ -70,7 +66,7 @@ class Ec2(Rented):
             problem = "no subnets"
             for subnet in subnets:
                 try:
-                    started = _aws(
+                    started = aws(
                         *("ec2", "run-instances", "--launch-template", f"LaunchTemplateName={NAME}"),
                         *("--instance-type", size.type, "--subnet-id", subnet, "--user-data", boot_script),
                         *("--tag-specifications", f"ResourceType=instance,Tags=[{tagged}]"),
@@ -96,36 +92,24 @@ class Ec2(Rented):
         raise RentError(problem)
 
     def delete(self, machines: list[Machine]) -> None:
-        _aws("ec2", "terminate-instances", "--instance-ids", *(machine.id for machine in machines))
+        aws("ec2", "terminate-instances", "--instance-ids", *(machine.id for machine in machines))
         # Its timer would only try to delete a machine that's gone, but there's no reason to keep it.
         for machine in machines:
             with contextlib.suppress(RentError):
-                _aws("scheduler", "delete-schedule", "--name", _timer(machine))
+                aws("scheduler", "delete-schedule", "--name", _timer(machine.id))
 
     def deadline(self, machine: Machine) -> float | None:
-        if not _has_timer(machine):
+        if not has_timer(machine.id):
             return None
         query = ("--query", "ScheduleExpression", "--output", "text")
-        timer = _aws("scheduler", "get-schedule", "--name", _timer(machine), *query)
+        timer = aws("scheduler", "get-schedule", "--name", _timer(machine.id), *query)
         at = re.match(r"at\((.*?)\)", timer)
         if not at:
-            raise RentError(f"can't read the timer {_timer(machine)}: {timer}")
+            raise RentError(f"can't read the timer {_timer(machine.id)}: {timer}")
         return datetime.fromisoformat(at[1]).replace(tzinfo=UTC).timestamp()
 
     def set_deadline(self, machine: Machine, deadline: float) -> None:
-        exists = _has_timer(machine)
-        target = {
-            "Arn": "arn:aws:scheduler:::aws-sdk:ec2:terminateInstances",
-            "RoleArn": f"arn:aws:iam::{_account()}:role/{STOP}",
-            "Input": json.dumps({"InstanceIds": [machine.id]}),
-        }
-        _aws(
-            *("scheduler", "update-schedule" if exists else "create-schedule"),
-            *("--name", _timer(machine)),
-            *("--schedule-expression", f"at({datetime.fromtimestamp(deadline, UTC):%Y-%m-%dT%H:%M:%S})"),
-            *("--flexible-time-window", "Mode=OFF", "--action-after-completion", "DELETE"),
-            *("--target", json.dumps(target)),
-        )
+        set_timer(machine.id, deadline)
 
     def connect(self, machine: Machine, port: int) -> Tunnel:
         return Tunnel(machine, port, self.machines)
@@ -134,7 +118,7 @@ class Ec2(Rented):
         """From AWS's copy of its console, which works without the tunnel."""
         query = ("--query", "Output", "--output", "text")
         try:
-            console = _aws("ec2", "get-console-output", "--latest", "--instance-id", machine.id, *query)
+            console = aws("ec2", "get-console-output", "--latest", "--instance-id", machine.id, *query)
         except RentError:
             return ""
         stages = re.findall(r"stage: ([^\r\n]*)", console)
@@ -151,20 +135,24 @@ class Ec2(Rented):
             )
 
     def notes(self) -> None:
-        if saver := _aws(*FIND_SAVER):
+        if saver := find_saver():
             print(
                 f"{saver} is saving copies of models, for about $0.25 an hour. It deletes itself when done."
             )
 
 
-def _environment() -> dict[str, str]:
-    return os.environ | {"AWS_REGION": REGION, "AWS_PAGER": ""}
+def _environment(region: str | None = REGION) -> dict[str, str]:
+    return os.environ | {"AWS_PAGER": ""} | ({"AWS_REGION": region} if region else {})
 
 
-def _aws(*arguments: str) -> str:
+def aws(*arguments: str, region: str | None = REGION) -> str:
     try:
         result = subprocess.run(
-            ["aws", *arguments], env=_environment(), stdin=subprocess.DEVNULL, capture_output=True, text=True
+            ["aws", *arguments],
+            env=_environment(region),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
         )
     except FileNotFoundError:
         raise RentError("this needs the AWS CLI: see Start here in the README") from None
@@ -173,22 +161,48 @@ def _aws(*arguments: str) -> str:
     return result.stdout.strip()
 
 
-def _account() -> str:
-    return _aws("sts", "get-caller-identity", "--query", "Account", "--output", "text")
+def account() -> str:
+    return aws("sts", "get-caller-identity", "--query", "Account", "--output", "text")
 
 
-def _timer(machine: Machine) -> str:
-    return f"{STOP}-{machine.id}"
+def _timer(machine: str) -> str:
+    return f"{STOP}-{machine}"
 
 
-def _has_timer(machine: Machine) -> bool:
+def has_timer(machine: str) -> bool:
     query = ("--query", "Schedules[].Name", "--output", "text")
-    return bool(_aws("scheduler", "list-schedules", "--name-prefix", _timer(machine), *query))
+    return bool(aws("scheduler", "list-schedules", "--name-prefix", _timer(machine), *query))
+
+
+def set_timer(machine: str, deadline: float) -> None:
+    """Have AWS delete a machine then, whatever happens. Setting it again moves it."""
+    exists = has_timer(machine)
+    target = {
+        "Arn": "arn:aws:scheduler:::aws-sdk:ec2:terminateInstances",
+        "RoleArn": f"arn:aws:iam::{account()}:role/{STOP}",
+        "Input": json.dumps({"InstanceIds": [machine]}),
+    }
+    aws(
+        *("scheduler", "update-schedule" if exists else "create-schedule"),
+        *("--name", _timer(machine)),
+        *("--schedule-expression", f"at({datetime.fromtimestamp(deadline, UTC):%Y-%m-%dT%H:%M:%S})"),
+        *("--flexible-time-window", "Mode=OFF", "--action-after-completion", "DELETE"),
+        *("--target", json.dumps(target)),
+    )
+
+
+def find_saver() -> str:
+    """The machine that saver.py rents, if one is running."""
+    return aws(
+        *("ec2", "describe-instances", "--query", "Reservations[].Instances[].InstanceId"),
+        *("--output", "text", "--filters", f"Name=tag:Name,Values={SAVER}"),
+        "Name=instance-state-name,Values=pending,running,stopping,stopped",
+    )
 
 
 def _boot_script(model: str, serving: str) -> str:
-    files = {name: (SERVERS / name).read_text() for name in ("stop-when-idle.sh", "vllm.sh")}
-    files["serving.sh"] = serving.replace("{account}", _account())
+    files = {name: (SERVERS / name).read_text() for name in ("stop-when-idle.sh", "storage.sh", "vllm.sh")}
+    files["serving.sh"] = serving.replace("{account}", account())
     lines = ["#!/bin/bash", f"model={model}"]
     for name, content in files.items():
         lines += [f"cat >/opt/{name} <<'END_OF_FILE'", content, "END_OF_FILE"]

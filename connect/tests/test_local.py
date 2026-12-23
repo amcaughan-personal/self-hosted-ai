@@ -58,7 +58,7 @@ def up(tmp_path):
 def test_a_big_enough_gpu_runs_the_model_itself(up):
     result, [started] = up("both", gpu="49140\n8192")
     assert result.returncode == 0
-    assert "self-hosted-ai-vllm:both" in started and "127.0.0.1:4321:8000" in started
+    assert "self-hosted-ai:both" in started and "127.0.0.1:4321:8000" in started
     assert "--served-model-name both both:small" in started  # so either name works at that address
     assert up("big", gpu="49140")[1]
 
@@ -72,7 +72,7 @@ def test_otherwise_its_a_compressed_copy_if_there_is_one(up):
 
 def test_a_model_that_needs_no_gpu_runs_its_own_container(up):
     result, [started] = up("listener")
-    assert started.endswith("-p 127.0.0.1:4321:8000 self-hosted-ai-container:listener")
+    assert started.endswith("-p 127.0.0.1:4321:8000 self-hosted-ai:listener")
     assert "ai transcribe recording.mp3 --model listener --on local" in result.stdout
 
 
