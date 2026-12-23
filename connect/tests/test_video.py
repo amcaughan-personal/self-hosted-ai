@@ -16,7 +16,9 @@ CATALOG = {
             "makes": "video",
             "settings": {"size": "9x9", "seconds": 5, "flow": 5.0},
             "ids": {"ec2": "d1"},
-        }
+            "from_picture": True,
+        },
+        "writer": {"makes": "video", "ids": {"ec2": "w1"}},
     },
 }
 MP4 = struct.pack(">I", 12) + b"ftypisom"
@@ -131,3 +133,20 @@ def test_a_size_that_was_asked_for_wins_over_the_picture(server, tmp_path):
         replies += [job("completed"), MP4]
         cli._video(CATALOG, None, None, ["x", "--from", str(picture), *extra], tmp_path)
         assert fields(asked[-2])["size"] == size
+
+
+def test_a_model_that_cannot_start_from_a_picture_says_so(tmp_path):
+    picture = tmp_path / "fox.png"
+    picture.touch()
+    with pytest.raises(ValueError, match="writer can't start from a picture .*director"):
+        cli._video(CATALOG, "writer", None, ["x", "--from", str(picture)], tmp_path)
+
+
+def test_a_picture_goes_to_a_model_that_can_use_it(server, tmp_path):
+    asked, replies = server
+    replies += [job("completed"), MP4]
+    models = dict(reversed(CATALOG["models"].items()))  # the first one can't
+    picture = tmp_path / "fox.png"
+    picture.touch()
+    cli._video(CATALOG | {"models": models}, None, None, ["x", "--from", str(picture)], tmp_path)
+    assert fields(asked[0])["model"] == b"d1"

@@ -112,7 +112,7 @@ def main() -> None:
     output = Path(catalog.get("output", "~/ai-output")).expanduser()
     if sys.argv[1:] in (["menu"], ["--menu"]):
         try:
-            sys.argv[1:] = menu.choose(catalog) or sys.exit()
+            sys.argv[1:] = menu.choose(catalog, output) or sys.exit()
         except ValueError as error:
             sys.exit(f"ai: {error}")
     if sys.argv[1:2] in (["ec2"], ["local"]):  # before anything reads its arguments: some are an agent's
@@ -237,6 +237,11 @@ def _video(
     args = parser.parse_args(arguments)
     if args.start and not args.start.is_file():  # before renting a machine for it
         raise ValueError(f"no picture at {args.start}")
+    if args.start:
+        able = [name for name, entry in catalog["models"].items() if entry.get("from_picture")]
+        if model and model not in able:
+            raise ValueError(f"{model} can't start from a picture (these can: {', '.join(able)})")
+        model = model or next(iter(able), None)
     connection = _maker(catalog, "video", model, backend, ["video", *arguments], args.set)
     asked = {"size": args.size, "seconds": args.seconds}
     settings = connection.settings | {name: value for name, value in asked.items() if value}

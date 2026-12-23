@@ -7,6 +7,7 @@ import shutil
 import sys
 import termios
 import tty
+from pathlib import Path
 from typing import Any
 
 from connect import ec2
@@ -27,8 +28,8 @@ KEYS = {
 }  # fmt: skip
 
 
-def choose(catalog: dict[str, Any]) -> list[str]:
-    """The command for what the user chose, or nothing if they left."""
+def choose(catalog: dict[str, Any], output: Path) -> list[str]:
+    """The command for what the user chose, or nothing if they left. `output` is where pictures are saved."""
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise ValueError("the menu needs a terminal (`ai help` lists the commands)")
     kinds = [kind for kind in KINDS if any(makes(catalog, name) == kind[0] for name in catalog["models"])]
@@ -41,15 +42,40 @@ def choose(catalog: dict[str, Any]) -> list[str]:
             if row is None:
                 continue
             model, place, _ = found[row]
+            start = []
+            if catalog["models"][model].get("from_picture"):
+                start = _start(output)
+                if start is None:
+                    continue
             what = [input(f"{question}\n> ").strip()] if question else []
             if what == [""]:
                 continue
-            chosen = [command, *what, "--model", model, "--on", place]
+            chosen = [command, *what, *start, "--model", model, "--on", place]
             print(f"The same without the menu:\n  ai {shlex.join(chosen)}\n", file=sys.stderr)
             return chosen
     except KeyboardInterrupt, EOFError:
         print(file=sys.stderr)
     return []
+
+
+def _start(output: Path) -> list[str] | None:
+    """What to begin a video with: nothing, or a picture. None to go back."""
+    recent = sorted(output.glob("*/*.png"), key=lambda path: path.stat().st_mtime, reverse=True)[:8]
+    choices = ["Only your words", "A picture: type where it is"]
+    choices += [f"{path.parent.name}/{path.name}" for path in recent]
+    match _pick("Begin with?", choices):
+        case None:
+            return None
+        case 0:
+            return []
+        case 1:
+            picture = Path(input("Where is it?\n> ").strip().strip("'\"")).expanduser()
+            if not picture.is_file():
+                print(f"There's no picture at {picture}\n", file=sys.stderr)
+                return None
+        case row:
+            picture = recent[row - 2]
+    return ["--from", str(picture)]
 
 
 def _models(catalog: dict[str, Any], made: str) -> list[tuple[str, str, str]]:
