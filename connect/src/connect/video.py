@@ -13,14 +13,21 @@ from connect.files import ask, save, seeds
 
 
 def make(
-    connection: Connection, prompt: str, folder: Path, start: Path | None, count: int, seed: int | None
+    connection: Connection,
+    prompt: str,
+    folder: Path,
+    start: Path | None,
+    count: int,
+    seed: int | None,
+    plan: str | None = None,
 ) -> Iterator[Path]:
     """Each one is an MP4 that also holds everything that made it, to make it again. `start` is a
-    picture for it to begin from."""
-    body = connection.settings | {"model": connection.model_id, "prompt": prompt}
+    picture for it to begin from, and `plan` is what to send instead of the prompt."""
+    body = connection.settings | {"model": connection.model_id, "prompt": plan or prompt}
     if start:
         body["input_reference"] = start
     notes = {"prompt": prompt, "from": start and str(start), "model": connection.model}
+    notes |= {"plan": plan} if plan else {}
     notes["settings"] = connection.settings
     for number in seeds(seed, count):
         mp4 = _make_one(connection, body | {"seed": number})

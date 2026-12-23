@@ -150,3 +150,66 @@ def test_a_picture_goes_to_a_model_that_can_use_it(server, tmp_path):
     picture.touch()
     cli._video(CATALOG | {"models": models}, None, None, ["x", "--from", str(picture)], tmp_path)
     assert fields(asked[0])["model"] == b"d1"
+
+
+PLANNED = CATALOG | {
+    "models": {
+        "talker": {"ids": {"ec2": "t1"}},
+        "planner": CATALOG["models"]["director"]
+        | {
+            "ids": {"ec2": "p1"},
+            "writer": "talker",
+            "settings": {"seconds": 5, "fps": 24, "num_frames": 121},
+        },
+    }
+}
+
+
+def says(text):
+    return {"choices": [{"message": {"content": text}}]}
+
+
+def with_rules(folder):
+    (folder / "prompt.md").write_text("the rules")
+    models = PLANNED["models"]
+    return PLANNED | {"models": models | {"planner": models["planner"] | {"server": folder}}}
+
+
+@pytest.mark.parametrize("inner", [json.dumps({"events": [1]}), {"events": [1]}])
+def test_a_text_model_writes_the_prompt(server, tmp_path, inner):
+    asked, replies = server
+    picture = tmp_path / "fox.png"
+    picture.write_bytes(png(500, 500))
+    answer = f"<think>{{</think>```json\n{json.dumps({'refined_prompt': inner})}\n```"
+    replies += [says("I'd rather not"), says(answer), job("completed"), MP4]
+    arguments = ["a fox", "--from", str(picture), "--seconds", "3", "--seed", "7"]
+    assert cli._video(with_rules(tmp_path), None, None, arguments, tmp_path) == 0
+
+    sent = json.loads(asked[1].data)
+    assert (sent["model"], sent["messages"][0]["content"]) == ("t1", "the rules")
+    image, text = sent["messages"][1]["content"]
+    assert image["image_url"]["url"].startswith("data:image/png;base64,")
+    assert json.loads(text["text"]) == {"original_prompt": "a fox", "duration_sec": 3}
+    assert fields(asked[2])["prompt"] == b'{"events":[1]}'
+    assert fields(asked[2])["num_frames"] == b"73"
+    note = json.loads((tmp_path / "planner/a-fox-7.mp4").read_bytes()[len(MP4) + 8 :])
+    assert (note["prompt"], note["plan"]) == ("a fox", '{"events":[1]}')
+
+
+def test_a_text_model_that_wont_write_it_stops_before_renting(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "_start_if_needed", lambda *_: pytest.fail("rented"))
+    server[1].extend([says("I can't help with that")] * 3)
+    with pytest.raises(RuntimeError, match="talker didn't write .*can't help"):
+        cli._video(with_rules(tmp_path), None, None, ["a fox"], tmp_path)
+
+
+def test_a_plan_thats_ready_is_used_as_it_is_and_kept_when_renting(server, tmp_path, monkeypatch):
+    asked, replies = server
+    started = []
+    monkeypatch.setattr(cli, "_start_if_needed", lambda *given: started.append(given[2]))
+    replies += [says(json.dumps({"refined_prompt": {"events": [1]}})), job("completed"), MP4]
+    cli._video(with_rules(tmp_path), None, None, ["a fox"], tmp_path)
+    assert started == [["video", "a fox", "--plan", '{"events":[1]}']]
+    replies += [job("completed"), MP4]
+    cli._video(with_rules(tmp_path), None, None, started[0][1:], tmp_path)
+    assert fields(asked[-2])["prompt"] == b'{"events":[1]}'

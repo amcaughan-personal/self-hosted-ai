@@ -139,6 +139,9 @@ better but takes most of an hour, and can't start from a picture. With `--from`,
 picture's shape. A shorter or smaller one is quicker, so it's a cheap way to try an idea. Say what
 moves, and how the camera moves, not only what's there.
 
+Some video models only understand a detailed scene plan. Give one a `writer` in its entry, and that text
+model turns your sentence into the plan first.
+
 ### If something goes wrong
 
 | What you see | What to do |
