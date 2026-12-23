@@ -316,7 +316,9 @@ key = { env = "SOME_COMPANY_API_KEY" }
 ```
 
 **A place that `ai` can start models in**, as it does on a rented machine, also needs a Python module that
-does what `connect/src/connect/place.py` lists, and a line in `where.py`. Nothing else has to change.
+does what `connect/src/connect/place.py` lists, and a line in `where.py`. Nothing else has to change. If it
+rents machines, `rented.py` already has the commands, deadlines and costs: it only needs what's different
+about that company, as `ec2.py` does for AWS.
 
 **A model** is a folder in `models/`, whose `model.toml` has its name on each backend that has it
 ([what else can go in it](models/README.md)). On Bedrock, the leading open

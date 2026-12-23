@@ -35,7 +35,7 @@ def here(monkeypatch):
         monkeypatch.setattr(module, "running", where.running)
     for module in (cli, where):
         monkeypatch.setattr(module, "served", lambda address: here.get(address, []))
-    monkeypatch.setattr(where.ec2, "running", lambda: [here["rented"]])
+    monkeypatch.setattr(where.PLACES["ec2"], "running", lambda: [here["rented"]])
     return here
 
 

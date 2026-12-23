@@ -18,8 +18,8 @@ import pytest
 from aws import environment, install
 from folders import file
 
-from connect import ec2 as ec2_module
-from connect.ec2 import Machine
+from connect.ec2 import Ec2
+from connect.rented import Machine
 
 REPO = Path(__file__).parents[2]
 MODELS_SH = REPO / "servers" / "models.sh"
@@ -306,6 +306,23 @@ def test_a_tunnel_that_hangs_is_replaced(ec2, tmp_path):
     assert calls(tmp_path).count("start-session") == 2
 
 
+def test_a_tunnel_that_outlives_its_machine_is_closed(ec2, server, tmp_path):
+    (tmp_path / "machine").write_text("i-0abc g6e.xlarge qwen3.8-27b\n")
+    (tmp_path / "console").write_text("stage: model ready\n")  # and the tunnel stays open by itself
+    process = subprocess.Popen(
+        [AI, "ec2", "connect"],
+        env=environment(tmp_path),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    while "Ctrl-C disconnects" not in process.stdout.readline():
+        pass
+    (tmp_path / "machine").unlink()
+    assert "has been deleted" in process.communicate(timeout=20)[1]
+    assert not tunnels(tmp_path)
+
+
 def test_a_machine_that_aws_misses_once_isnt_taken_for_deleted(ec2, tmp_path):
     running(tmp_path)
     (tmp_path / "hang").touch()
@@ -348,10 +365,10 @@ def test_down_deletes_the_machine_and_its_timer(ec2, tmp_path):
 
 def test_the_second_of_two_machines_isnt_taken_for_deleted():
     pair = [Machine(name, "g6.xlarge", "x", "") for name in ("i-0abc", "i-0def")]
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("connect.ec2._find_machines", lambda: pair)
-        assert ec2_module._is_running(pair[1])
-        assert not ec2_module._is_running(pair[1]._replace(id="i-0fff"))
+    place = Ec2()
+    place.machines = lambda: pair
+    assert place._is_running(pair[1])
+    assert not place._is_running(pair[1]._replace(id="i-0fff"))
 
 
 def test_two_machines_are_both_shown_and_deleted(ec2, tmp_path):

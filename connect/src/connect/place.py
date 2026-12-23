@@ -1,4 +1,4 @@
-"""A place that can start a model: what each one (ec2.py, local.py) has to do, and what they share."""
+"""A place that can start a model: what each one has to do, and what they share."""
 
 import subprocess
 import sys
@@ -8,7 +8,8 @@ from connect.catalog import makes
 
 
 class Place(Protocol):
-    """Each is a module with these functions. where.py lists them, and nothing else asks which is which."""
+    """A module or an object with these functions. where.py lists them, and nothing else asks which is
+    which."""
 
     def main(self, catalog: dict[str, Any], arguments: list[str]) -> int:
         """`ai <place> ...`. All have `up <model> [-- <command>]`, `status` and `down`. If it costs
