@@ -2,5 +2,8 @@ alias = "qwen-coder"
 about = "made for code"
 context = 128000
 
+[price]
+bedrock = { input = 0.45, output = 1.80 }
+
 [ids]
 bedrock = "qwen.qwen3-coder-480b-a35b-v1:0"

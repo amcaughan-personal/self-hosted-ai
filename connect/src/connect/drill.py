@@ -13,6 +13,7 @@ only ever read: nothing a model wrote is executed.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -28,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from connect.agents import launch_task
-from connect.catalog import Connection, makes
+from connect.catalog import Connection, dollars, makes
 from connect.where import places, resolve
 
 
@@ -39,6 +40,7 @@ class Result:
     task: str
     seconds: float
     problem: str = ""  # empty when it passed
+    cost: float | None = None  # dollars, if it charges by the token and the agent says how many it used
 
 
 def find_tasks(directory: Path, names: list[str]) -> list[Path]:
@@ -86,7 +88,7 @@ def run(agent: str, task: Path, connection: Connection, timeout: int) -> Result:
         if (task / "files").is_dir():
             shutil.copytree(task / "files", workspace, dirs_exist_ok=True)
         command, env = launch_task(agent, task.resolve(), spec["prompt"], workspace, own_data, connection)
-        start = time.monotonic()
+        start, cost = time.monotonic(), None
         try:
             done = subprocess.run(
                 command,
@@ -97,13 +99,18 @@ def run(agent: str, task: Path, connection: Connection, timeout: int) -> Result:
                 text=True,
                 timeout=timeout,
             )
+            used = re.search(r"^--- tokens: (\d+) in, (\d+) out", done.stdout, re.MULTILINE)
+            if used and connection.price:
+                cost = dollars(connection.price, int(used[1]), int(used[2]))
             problem = check(workspace, spec.get("expect", {}))
             if done.returncode and problem:
                 last_line = (done.stderr.strip() or done.stdout.strip()).splitlines()[-1:]
                 problem = f"{agent} failed: {' '.join(last_line)[:200]}"
         except subprocess.TimeoutExpired:
             problem = f"stopped after {timeout}s"
-        return Result(connection.model, connection.backend, task.name, time.monotonic() - start, problem)
+        return Result(
+            connection.model, connection.backend, task.name, time.monotonic() - start, problem, cost
+        )
 
 
 def check(workspace: Path, expect: dict[str, Any]) -> str:

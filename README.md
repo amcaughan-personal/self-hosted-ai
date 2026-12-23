@@ -226,6 +226,9 @@ What this gives up: features only one vendor's own API has, such as some kinds o
   that needs no GPU, like `whisper-large-v3-turbo`. On a CPU, a small task takes seconds,
   but a coding agent takes minutes per change: it sends about 10,000 tokens of instructions before
   your question.
+- **A company's API**, such as Bedrock, charges by the token. `ai models` shows the prices, OpenCode shows what a
+  session has cost so far, and `ai drill` and `run-task` say it at the end. `ai drill` asks before using
+  every paid model.
 - **A rented GPU** (`ec2`): `ai ec2 up <model>`; see below.
 
 If the model you ask for isn't running on `local` or `ec2`, `ai` offers to start it there. A script

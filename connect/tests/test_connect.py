@@ -9,6 +9,7 @@ import pytest
 from botocore.exceptions import EndpointConnectionError
 from folders import write
 
+from connect import __main__ as cli
 from connect.agents import launch, launch_task
 from connect.catalog import load_catalog
 from connect.drill import check, connections, drill
@@ -198,6 +199,54 @@ def test_a_drill_runs_each_task_in_its_own_folder_and_checks_it(tmp_path, monkey
     agent.write_text("#!/bin/sh\nexec sleep 5")
     [[slow]] = drill("run-task", [task], [home], timeout=1)
     assert slow.problem == "stopped after 1s"
+
+
+PRICED = {
+    "backends": {"api": {"base_url": "http://localhost:1"}},
+    "models": {
+        "paid": {"ids": {"api": "x"}, "context": 9000, "price": {"api": {"input": 2.0, "output": 10.0}}},
+        "other": {"ids": {"api": "y"}, "context": 9000},
+    },
+}
+
+
+def test_what_a_drill_cost_is_worked_out_from_the_tokens(tmp_path, monkeypatch, task):
+    agent = tmp_path / "bin" / "run-task"
+    agent.parent.mkdir()
+    agent.write_text(FAKE_AGENT.replace("\n", "\necho '--- tokens: 1000 in, 100 out'\n", 1))
+    agent.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{agent.parent}:{os.environ['PATH']}")
+    ready = [resolve(PRICED, "paid", "api"), resolve(PRICED, "other", "api")]
+    [paid], [other] = drill("run-task", [task], ready, timeout=10)
+    assert paid.cost == pytest.approx(0.003)
+    assert other.cost is None
+
+
+def test_agents_are_told_the_price():
+    _, env = launch(["opencode"], resolve(PRICED, "paid", "api"))
+    assert json.loads(env["AI_PRICE"]) == {"input": 2.0, "output": 10.0}
+    told = json.loads(env["OPENCODE_CONFIG_CONTENT"])["providers"]["api"]["models"]["paid"]["cost"]
+    assert told == {"input": 2.0, "output": 10.0, "cache": {"read": 2.0, "write": 2.0}}
+    _, env = launch(["opencode"], resolve(PRICED, "other", "api"))
+    assert "AI_PRICE" not in env and '"cost"' not in env["OPENCODE_CONFIG_CONTENT"]
+
+
+def test_a_drill_of_everything_asks_before_it_costs_money(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.shutil, "which", lambda _: "/bin/run-task")
+    monkeypatch.setattr(cli, "connections", lambda *_: ([resolve(PRICED, "paid", "api")], []))
+    monkeypatch.setattr(cli, "drill", lambda *_: pytest.fail("it ran"))
+    with pytest.raises(SystemExit, match="paid on api, which cost money"):
+        cli._drill(PRICED, None, None, ["hello"])
+    for stream in (cli.sys.stdin, cli.sys.stderr):
+        monkeypatch.setattr(stream, "isatty", lambda: True)
+    monkeypatch.setattr(cli, "ask", lambda _: False)
+    assert cli._drill(PRICED, None, None, ["hello"]) == 1
+
+
+def test_every_model_on_bedrock_has_its_price():
+    for name, model in load_catalog(cli.REPO)["models"].items():
+        if "bedrock" in model.get("ids", {}):
+            assert model["price"]["bedrock"].keys() >= {"input", "output"}, name
 
 
 def test_json_is_compared_as_data(tmp_path):
