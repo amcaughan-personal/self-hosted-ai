@@ -57,6 +57,25 @@ def test_downloads_resume_and_add_up(hub, tmp_path):
     assert [f["path"] for f in listing["files"]] == ["config.json", "weights.bin"]
 
 
+def test_a_model_in_parts_keeps_the_folders_its_index_names(monkeypatch):
+    names = ["model_index.json", "all-in-one.bin", "transformer/a.bin", "vae/b.bin", "other-app/c.bin"]
+    listing = [{"rfilename": name, "size": 2 * 10**9, "blobId": ""} for name in names]
+    listing[0]["size"] = 2
+    index = {
+        "_class_name": "X",
+        "transformer": ["lib", "T"],
+        "vae": ["lib", "V"],
+        "image_encoder": [None, None],
+    }
+
+    def fetch(url, *_):
+        return io.BytesIO(json.dumps({"siblings": listing} if "/api/" in url else index).encode())
+
+    monkeypatch.setattr(save_model, "fetch", fetch)
+    kept = [file.path for file in save_model.model_files(SOURCE)]
+    assert kept == ["model_index.json", "transformer/a.bin", "vae/b.bin"]
+
+
 def test_a_damaged_file_isnt_kept_and_the_copy_isnt_marked_complete(hub, tmp_path):
     hub["weights"] = WEIGHTS[:-1] + b"?"
     with pytest.raises(ValueError, match=r"weights\.bin doesn't match"):

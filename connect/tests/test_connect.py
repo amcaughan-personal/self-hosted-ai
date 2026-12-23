@@ -94,6 +94,17 @@ def test_command_line_mistakes_fail_cleanly(tmp_path):
     )
 
 
+def test_your_own_file_adds_to_the_shared_one(tmp_path):
+    shared, own = tmp_path / "models.yaml", tmp_path / "own.yaml"
+    shared.write_text(json.dumps(CATALOG))
+    assert load_catalog(shared, own) == CATALOG
+    own.write_text("models: {mine: {ids: {home: mine-1}}}")
+    catalog = load_catalog(shared, own)
+    assert list(catalog["models"]) == [*CATALOG["models"], "mine"]
+    assert catalog["backends"] == CATALOG["backends"]
+    assert resolve(catalog, "mine").model_id == "mine-1"
+
+
 def test_help_lists_what_there_is_and_agents_keep_their_own(tmp_path):
     for args in ([], ["help"], ["--help"]):
         run = ai(tmp_path, *args)

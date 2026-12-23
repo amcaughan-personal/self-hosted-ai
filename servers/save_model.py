@@ -62,11 +62,18 @@ def model_files(source):
         sys.exit(f"{source}: give the exact version, as model@<40-character commit>")
     with fetch(f"https://huggingface.co/api/models/{model}/revision/{commit}?blobs=true") as response:
         listing = json.load(response)["siblings"]
+    # Where the model itself is: at the top, or for a Diffusers model (pictures, video) in the
+    # folders that its index names. Large files anywhere else are the same model again, in another
+    # program's format, or extras.
+    folders = {""}
+    if any(item["rfilename"] == "model_index.json" for item in listing):
+        with fetch(f"https://huggingface.co/{model}/resolve/{commit}/model_index.json") as response:
+            index = json.load(response)
+        folders = {name for name, part in index.items() if isinstance(part, list) and part[0]}
     for item in listing:
         path, size = item["rfilename"], item["size"]
-        # Weights in a subfolder are the same model again, in another program's format.
-        if "/" in path and size > 1e9:
-            print(f"skipping {path}: a second copy of the model", flush=True)
+        if size > 1e9 and path.rpartition("/")[0] not in folders:
+            print(f"skipping {path}: not part of the model itself", flush=True)
             continue
         large = item.get("lfs")
         yield File(

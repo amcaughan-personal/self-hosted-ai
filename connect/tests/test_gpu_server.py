@@ -299,17 +299,17 @@ def test_a_model_is_saved_by_a_machine_with_a_deadline(gpu, tmp_path):
     assert "isn't marked as saved" in gpu("save", "gpt-9", script=script).stderr
     assert "run-instances" not in calls(tmp_path)
 
-    assert gpu("save", "gpt-oss-20b", "kimi-k3.1-pro", script=script).returncode == 0
+    assert gpu("save", "qwen4-35b", "deepseek-v4.1-flash", script=script).returncode == 0
     assert hours_left(tmp_path) == pytest.approx(12, abs=0.05)
     boot = (tmp_path / "user-data").read_text()
     place = "s3://self-hosted-ai-models-123456789012"
-    assert re.search(rf"save_model.py openai/gpt-oss-20b@\w{{40}} {place}/gpt-oss-20b\n", boot)
-    assert re.search(rf"Kimi-K3.1-Pro@\w{{40}} {place}/kimi-k3.1-pro --frozen\n", boot)
+    assert re.search(rf"save_model.py Qwen/Qwen4-35B-A3B-FP8@\w{{40}} {place}/qwen4-35b\n", boot)
+    assert re.search(rf"DeepSeek-V4.1-Flash-1214@\w{{40}} {place}/deepseek-v4.1-flash --frozen\n", boot)
     assert len(boot) < 16_000  # AWS's limit
     assert subprocess.run(["bash", "-n", tmp_path / "user-data"], check=False).returncode == 0
 
 
 def test_a_saving_machine_whose_deadline_cant_be_set_is_deleted(gpu, tmp_path):
-    result = gpu("save", "gpt-oss-20b", script=[MODELS_SH], FAIL="create-schedule")
+    result = gpu("save", "qwen4-35b", script=[MODELS_SH], FAIL="create-schedule")
     assert result.returncode != 0
     assert not (tmp_path / "machine").exists()

@@ -198,6 +198,9 @@ models work this way (Kimi, GLM, DeepSeek, Qwen, MiniMax, gpt-oss, Mistral). Ama
 it isn't fully compatible with the protocol. Claude isn't listed because this AWS account can't use
 it on Bedrock yet.
 
+**A model or backend that's only for you** goes in `~/.config/ai/models.yaml`, in the same format.
+`ai` adds it to the ones here, and yours wins if both use the same name.
+
 **A model for the rented GPU** also needs, in the same entry:
 
 1. Its `source`, at an exact version.

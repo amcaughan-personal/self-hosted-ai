@@ -58,6 +58,6 @@ models:
 def test_what_to_save_includes_the_archive_but_not_the_rest():
     lines = [line.split() for line in saved(CATALOG).splitlines()]
     storage = {name: kind for name, kind, _ in lines}
-    assert storage["gpt-oss-20b"] == "ready"
-    assert storage["kimi-k3.1-pro"] == "frozen"
-    assert "z-image-turbo" not in storage
+    assert storage["qwen4-35b"] == "ready"
+    assert storage["deepseek-v4.1-flash"] == "frozen"
+    assert "gpt-oss-20b" not in storage

@@ -70,15 +70,18 @@ If it doesn't work:
   can't connect to the laptop backend        start its server: servers/ollama.sh up
   can't connect to the gpu backend           rent a machine: ai gpu up <model> (from $0.80 an hour)
 
-Models and backends are defined in {path}
-(set MODELS_FILE to use another file).
+Models and backends are defined in {path},
+plus your own in ~/.config/ai/models.yaml. Set MODELS_FILE to use one other file instead.
 """
 
 
 def main() -> None:
-    path = Path(os.environ.get("MODELS_FILE", REPO / "models.yaml"))
+    path, own = REPO / "models.yaml", Path.home() / ".config/ai/models.yaml"
+    if "MODELS_FILE" in os.environ:
+        path, own = Path(os.environ["MODELS_FILE"]), None
+    catalog = load_catalog(path, own)
     if sys.argv[1:2] == ["gpu"]:  # before anything else reads its arguments: some are an agent's
-        sys.exit(gpu(load_catalog(path), sys.argv[2:]))
+        sys.exit(gpu(catalog, sys.argv[2:]))
 
     # No abbreviations and no built-in --help, so that agents get their own options untouched.
     parser = argparse.ArgumentParser(prog="ai", usage=argparse.SUPPRESS, allow_abbrev=False, add_help=False)
@@ -86,7 +89,6 @@ def main() -> None:
     parser.add_argument("--on")
     args, command = parser.parse_known_args()
 
-    catalog = load_catalog(path)
     if not command or command[0] in ("help", "-h", "--help"):
         print(HELP.format(models=_models(catalog), backends=_backends(catalog), path=path), end="")
         return
