@@ -6,6 +6,7 @@ configuration format gets an adapter, the only place that knows the format.
 """
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -45,6 +46,11 @@ def launch_task(
             # Its own settings and sessions: yours don't change the result, runs side by side don't
             # collide, and the drill stays out of your history.
             folders = {f"XDG_{kind}_HOME": str(own_data / kind) for kind in ("CONFIG", "DATA", "STATE")}
+            # Not mise's, which would no longer find the OpenCode that it installed.
+            usual = {"CONFIG": ".config", "DATA": ".local/share", "STATE": ".local/state"}
+            for kind, place in usual.items():
+                base = os.environ.get(f"XDG_{kind}_HOME") or Path.home() / place
+                folders[f"MISE_{kind}_DIR"] = os.environ.get(f"MISE_{kind}_DIR") or str(Path(base, "mise"))
             return command, env | folders | {"OPENCODE_CONFIG_CONTENT": json.dumps(config)}
         case _:
             raise ValueError(f"the drill doesn't know how to run {agent!r} (it knows: run-task, opencode)")
