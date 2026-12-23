@@ -3,7 +3,9 @@
 import argparse
 import os
 import shutil
+import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
@@ -14,6 +16,7 @@ from connect.agents import launch
 from connect.catalog import load_catalog, makes_images, resolve
 from connect.drill import connections, drill, find_tasks
 from connect.gpu import main as gpu
+from connect.gpu import price
 from connect.image import make
 from connect.serving import saved, serving
 
@@ -122,9 +125,14 @@ def main() -> None:
     if makes_images(catalog, args.model):
         sys.exit(f'ai: {args.model} makes images: ai image "..." --model {args.model}')
     try:
-        command, env = launch(command, resolve(catalog, args.model, args.on))
+        connection = resolve(catalog, args.model, args.on)
+        command, env = launch(command, connection)
     except (ValueError, RuntimeError) as error:
         sys.exit(f"ai: {error}")
+    if shutil.which(command[0]):
+        print(
+            f"ai: {args.model} on {connection.backend} ({connection.base_url})", file=sys.stderr, flush=True
+        )
     _run(command, env)
 
 
@@ -153,8 +161,17 @@ def _image(
         connection = resolve(catalog, model, backend)
         connection = replace(connection, settings=connection.settings | _settings(args.set))
         folder = args.out or output / model
+        # Only the files go to stdout, so that scripts can use them.
+        what = "a picture" if args.count == 1 else f"{args.count} pictures"
+        print(f"Making {what} with {model} on {connection.backend}, {args.size}...", file=sys.stderr)
+        began = time.time()
         for path in make(connection, args.prompt, folder, args.size, args.count, args.seed):
-            print(path)
+            print(path.resolve(), flush=True)
+            print(f"  took {time.time() - began:.0f} s", file=sys.stderr)
+            began = time.time()
+        if shutil.which("wslpath"):
+            windows = subprocess.run(["wslpath", "-w", folder.resolve()], capture_output=True, text=True)
+            print(f"In Windows: {windows.stdout.strip()}", file=sys.stderr)
     except (ValueError, RuntimeError) as error:
         sys.exit(f"ai: {error}")
     return 0
@@ -209,7 +226,14 @@ def _drill(catalog: dict[str, Any], model: str | None, backend: str | None, argu
 
 
 def _models(catalog: dict[str, Any]) -> str:
-    return "\n".join(f"  {name:18} {', '.join(model['ids'])}" for name, model in catalog["models"].items())
+    width = max(len(name) for name in catalog["models"])
+    lines = []
+    for name, model in catalog["models"].items():
+        line = f"  {name:{width}} {', '.join(model['ids'])}"
+        if "gpu" in model["ids"] and "serve" in model:
+            line += f" ({price(name, model['serve'])})"
+        lines.append(line + ("  makes pictures" if makes_images(catalog, name) else ""))
+    return "\n".join(lines)
 
 
 def _backends(catalog: dict[str, Any]) -> str:

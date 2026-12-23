@@ -25,7 +25,8 @@ echo "$1 $2" >>"$STATE/calls"
 arg() { while [ $# -gt 1 ]; do [ "$1" = "$name" ] && echo "$2"; shift; done; }
 if [ "$2" = "${FAIL:-}" ]; then echo "${ERROR:-AccessDenied}" >&2; exit 1; fi
 case "$2" in
-  describe-instances) cat "$STATE/machine" 2>/dev/null || true ;;
+  describe-instances) # it was started half an hour ago
+    if [ -f "$STATE/machine" ]; then echo "$(cat "$STATE/machine") $(date -Iseconds -d '-30 min')"; fi ;;
   describe-subnets) printf 'subnet-a\\tsubnet-b\\n' ;;
   run-instances) name=--user-data arg "$@" >"$STATE/user-data"; name=--instance-type arg "$@" >"$STATE/type"
     echo "i-0abc g6e.xlarge qwen3.8-27b" >"$STATE/machine"; echo i-0abc ;;
@@ -152,7 +153,10 @@ def test_an_earlier_machines_timer_doesnt_count(gpu, tmp_path):
     assert "WITHOUT a deadline" in gpu("status").stderr
     gpu("extend", "1")
     assert hours_left(tmp_path) == pytest.approx(1, abs=0.05)
-    assert "is running gpt-oss-20b until" in gpu("status").stdout
+    status = gpu("status").stdout
+    assert "is running gpt-oss-20b until" in status
+    assert "So far: 30 min, about $0.40, at $0.80 an hour" in status
+    assert "Not connected from here" in status
 
 
 @pytest.fixture
@@ -197,9 +201,13 @@ def test_stopping_it_closes_the_tunnel_but_leaves_the_machine(gpu, server, tmp_p
     process = subprocess.Popen(
         [AI, "gpu", "connect"], env=environment(tmp_path), stdout=subprocess.PIPE, text=True
     )
+    said = ""
     for line in process.stdout:
+        said += line
         if "Ctrl-C disconnects" in line:
             break
+    assert "ai opencode --model qwen3.8-27b --on gpu" in said
+    assert "http://localhost:" in said and "tunnel from this computer to i-0abc" in said
     while not (sessions := tunnels(tmp_path)):
         time.sleep(0.05)
     process.send_signal(stop)

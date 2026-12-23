@@ -8,6 +8,7 @@ import struct
 import urllib.error
 import urllib.request
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 
 from connect.catalog import Connection
@@ -15,11 +16,12 @@ from connect.catalog import Connection
 
 def make(
     connection: Connection, prompt: str, folder: Path, size: str, count: int, seed: int | None
-) -> list[Path]:
+) -> Iterator[Path]:
     """Each picture is a PNG that also holds everything that made it, to make it again."""
     folder.mkdir(parents=True, exist_ok=True)
     first = random.randrange(1_000_000) if seed is None else seed
-    return [_make_one(connection, prompt, folder, size, first + number) for number in range(count)]
+    for number in range(count):
+        yield _make_one(connection, prompt, folder, size, first + number)
 
 
 def _make_one(connection: Connection, prompt: str, folder: Path, size: str, seed: int) -> Path:

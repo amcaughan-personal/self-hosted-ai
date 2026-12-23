@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
+from connect.catalog import makes_images
 from connect.serving import serving
 
 SERVERS = Path(__file__).parents[3] / "servers"
@@ -76,6 +77,13 @@ class Machine(NamedTuple):
     id: str
     type: str
     model: str
+    started: str  # when, as AWS writes it
+
+    @property
+    def cost(self) -> str:
+        """How long it has been running, and roughly what that has cost."""
+        hours = (time.time() - datetime.fromisoformat(self.started).timestamp()) / 3600
+        return f"{_minutes(hours * 3600)}, about {_dollars(self.type, hours)}"
 
 
 def main(catalog: dict[str, Any], arguments: list[str]) -> int:
@@ -110,14 +118,15 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
                 container = serving(catalog, args.model)
                 size = _size_for(args.model, catalog["models"][args.model]["serve"])
                 machine = _launch(args.model, size, args.hours, _boot_script(args.model, container))
-                return _connect(machine, address, agent)
+                return _connect(machine, address, agent, _example(catalog, machine.model))
             case "connect":
                 _need_plugin()
-                return _connect(_need_machine(), address, agent)
+                machine = _need_machine()
+                return _connect(machine, address, agent, _example(catalog, machine.model))
             case "extend":
                 _extend(_need_machine(), args.hours)
             case "status":
-                _status()
+                _status(address)
             case "shell":
                 _need_plugin()
                 command = ["aws", "ssm", "start-session", "--target", _need_machine().id]
@@ -169,7 +178,7 @@ def _find_machine() -> Machine | None:
     """None only if there isn't one: it's an error if AWS can't be asked."""
     found = _aws(
         *("ec2", "describe-instances", "--output", "text", "--query"),
-        "Reservations[].Instances[].[InstanceId, InstanceType, Tags[?Key==`Model`].Value | [0]]",
+        "Reservations[].Instances[].[InstanceId, InstanceType, Tags[?Key==`Model`].Value | [0], LaunchTime]",
         *("--filters", f"Name=tag:Name,Values={NAME}"),
         "Name=instance-state-name,Values=pending,running,stopping,stopped",
     )
@@ -222,6 +231,11 @@ def _clock(moment: float) -> str:
     return f"{datetime.fromtimestamp(moment):%a %H:%M}"
 
 
+def _minutes(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+
+
 def _extend(machine: Machine, hours: int) -> None:
     now = time.time()
     deadline = (_deadline(machine) or now) + hours * 3600
@@ -231,13 +245,18 @@ def _extend(machine: Machine, hours: int) -> None:
     _set_deadline(machine, deadline)
 
 
-def _status() -> None:
+def _status(address: str) -> None:
     machine = _find_machine()
     if not machine:
         print("No GPU machine is running.")
     elif deadline := _deadline(machine):
         until = f"until {_clock(deadline)}, or 30 minutes without use"
-        print(f"{machine.id} is running {machine.model} {until}.")
+        print(f"{machine.id} ({machine.type}) is running {machine.model} {until}.")
+        print(f"So far: {machine.cost}, at {_dollars(machine.type, 1)} an hour.")
+        if _ready(address, machine.model):
+            print(f"Connected: {address}")
+        else:
+            print("Not connected from here, or still loading: ai gpu connect")
     else:
         raise GpuError(f"{machine.id} is running WITHOUT a deadline: use extend or down")
 
@@ -252,11 +271,15 @@ def _size_for(model: str, needs: dict[str, Any]) -> Size:
     raise GpuError(f"{model} needs a bigger machine than any listed in gpu.py")
 
 
-def _dollars(machine_type: str, hours: int) -> str:
+def _dollars(machine_type: str, hours: float) -> str:
     for size in SIZES:
         if size.type == machine_type:
             return f"${hours * size.cents / 100:.2f}"
     raise GpuError(f"no price for {machine_type}")
+
+
+def price(model: str, needs: dict[str, Any]) -> str:
+    return f"{_dollars(_size_for(model, needs).type, 1)} an hour"
 
 
 def _boot_script(model: str, container: str) -> str:
@@ -273,6 +296,7 @@ def _launch(model: str, size: Size, hours: int, boot_script: str) -> Machine:
         raise GpuError(
             f"one is already running ({running.id}, with {running.model}): use connect, extend or down"
         )
+    print(f"Renting a {size.type} ({size.gpu_memory} GB GPU, {_dollars(size.type, 1)} an hour).", flush=True)
     machine = None
     try:  # until its timer is set, anything that goes wrong (or Ctrl-C) deletes the machine
         machine = _start(model, size, boot_script)
@@ -306,7 +330,7 @@ def _start(model: str, size: Size, boot_script: str) -> Machine:
                     f"ResourceType=volume,Tags=[{tagged}]",
                     *("--query", "Instances[0].InstanceId", "--output", "text"),
                 )
-                return Machine(started, size.type, model)
+                return Machine(started, size.type, model, datetime.now(UTC).isoformat())
             except GpuError as error:
                 problem = str(error)
             # Each subnet is a different data centre: if one has no GPU free, another may.
@@ -339,7 +363,7 @@ def _delete_unprotected(machine: Machine | None, interrupted: bool) -> None:
 
 def _delete(machine: Machine) -> None:
     _aws("ec2", "terminate-instances", "--instance-ids", machine.id)
-    print(f"Deleted {machine.id}.")
+    print(f"Deleted {machine.id}. It ran {machine.model} for {machine.cost}.")
     # Its timer would only try to delete a machine that's gone, but there's no reason to keep it.
     with contextlib.suppress(GpuError):
         _aws("scheduler", "delete-schedule", "--name", TIMER)
@@ -416,14 +440,19 @@ class Tunnel:
             os.killpg(self._session.pid, signal.SIGTERM)
 
 
-def _connect(machine: Machine, address: str, agent: list[str]) -> int:
+def _connect(machine: Machine, address: str, agent: list[str], example: str) -> int:
     print(f"Connecting to {machine.model}. A new machine takes about 10 minutes to load it.", flush=True)
+    began = time.time()
     tunnel = Tunnel(machine, urlsplit(address).port or 80)
     try:
         _wait_until_ready(tunnel, address)
         if agent:
             return _run_agent(agent, machine.model)
-        print(f"Ready, for ai in another terminal: --model {machine.model} --on gpu")
+        print(f"Ready after {_minutes(time.time() - began)}. Leave this open, and in another terminal:")
+        print(f"  {example}")
+        print("Or point any tool that speaks the OpenAI API at it (any API key will do):")
+        print(f"  address {address}, model {machine.model}")
+        print(f"That's a private tunnel from this computer to {machine.id}: nothing else can reach it.")
         print("Ctrl-C disconnects, but leaves the machine running.", flush=True)
         while not tunnel.ended:
             time.sleep(1)
@@ -431,7 +460,15 @@ def _connect(machine: Machine, address: str, agent: list[str]) -> int:
     finally:
         tunnel.close()
         if tunnel.ended != "the machine has been deleted":
-            print("Disconnected. The machine is still running: `ai gpu down` deletes it.", flush=True)
+            rate = f"at {_dollars(machine.type, 1)} an hour"
+            print(
+                f"Disconnected. {machine.id} is still running, {rate}: `ai gpu down` deletes it.", flush=True
+            )
+
+
+def _example(catalog: dict[str, Any], model: str) -> str:
+    command = 'ai image "a red fox"' if makes_images(catalog, model) else "ai opencode"
+    return f"{command} --model {model} --on gpu"
 
 
 def _run_agent(agent: list[str], model: str) -> int:

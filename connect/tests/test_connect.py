@@ -124,7 +124,7 @@ def test_help_lists_what_there_is_and_agents_keep_their_own(tmp_path):
     for args in ([], ["help"], ["--help"]):
         run = ai(tmp_path, *args)
         assert run.returncode == 0
-        assert "small              hosted, home" in run.stdout
+        assert "small hosted, home" in run.stdout
         assert "https://api.example.com/v1" in run.stdout
     assert "usage: " in ai(tmp_path, sys.executable, "--help").stdout
 

@@ -39,7 +39,7 @@ def test_pictures_are_saved_with_what_made_them(monkeypatch, tmp_path):
         return io.BytesIO(json.dumps({"data": [{"b64_json": base64.b64encode(PNG).decode()}]}).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    paths = make(resolve(CATALOG, "painter"), "A red fox, in snów!", tmp_path / "new", "512x512", 2, 7)
+    paths = list(make(resolve(CATALOG, "painter"), "A red fox, in snów!", tmp_path / "new", "512x512", 2, 7))
     assert [p.name for p in paths] == ["a-red-fox-in-sn-w-7.png", "a-red-fox-in-sn-w-8.png"]
     again = make(resolve(CATALOG, "painter"), "A red fox, in snów!", tmp_path / "new", "9x9", 1, 7)
     assert [p.name for p in again] == ["a-red-fox-in-sn-w-7-2.png"]  # nothing is overwritten
@@ -78,7 +78,7 @@ def test_each_model_has_a_folder_and_settings_can_be_changed(monkeypatch, tmp_pa
 
 def test_a_server_that_isnt_there_is_said_plainly(tmp_path):
     with pytest.raises(RuntimeError, match="nothing answers"):
-        make(resolve(CATALOG, "painter"), "x", tmp_path, "512x512", 1, None)
+        list(make(resolve(CATALOG, "painter"), "x", tmp_path, "512x512", 1, None))
 
 
 def test_the_drill_leaves_image_models_out():
