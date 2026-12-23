@@ -181,7 +181,7 @@ def server(ec2, tmp_path):
 
 def test_an_agent_can_use_the_model_thats_up(ec2, start, server, tmp_path):
     (tmp_path / "console").write_text("stage: loading\n")
-    assert "ai opencode --model qwen3.8 --on ec2" in start("qwen3.8-27b", "--hours", "1").stdout
+    assert "ai opencode --model qwen-small --on ec2" in start("qwen3.8-27b", "--hours", "1").stdout
     result = ec2("opencode", "run", "hi", "--hours", script=(AI,))
     assert "run hi --hours on qwen3.8-27b" in result.stdout
     assert "Stop it: ai stop" in result.stderr
@@ -265,7 +265,7 @@ HI = ("opencode", "run", "hi", "--model", "qwen3.8-27b", "--on", "ec2")
 def test_a_model_that_isnt_running_is_rented_only_if_you_agree(server, tmp_path):
     for answer in ("n", ""):
         output, said = at_a_terminal(tmp_path, answer, *HI)
-        assert "Rent a machine for qwen3.8? It's $1.86 an hour" in said
+        assert "Rent a machine for qwen-small? It's $1.86 an hour" in said
         assert "opencode" not in output
         assert "run-instances" not in calls(tmp_path)
 
@@ -288,7 +288,7 @@ def test_another_model_on_the_machine_is_left_alone(server, tmp_path):
     catalog = (tmp_path / "config.toml").read_text()
     (tmp_path / "config.toml").write_text(re.sub(r"localhost:\d+/v1", "localhost:1/v1", catalog))
     _, said = at_a_terminal(tmp_path, "", *HI)
-    assert "Replace it with qwen3.8? Then its machine is deleted" in said
+    assert "Replace it with qwen-small? Then its machine is deleted" in said
     assert (tmp_path / "machine").exists()
 
 

@@ -57,7 +57,7 @@ Which model?
   glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now      big; cheaper than kimi for short tasks
 > kimi        bedrock        $4.40 in, $22.00 out/mil  ready now      the most capable
   gpt-oss     this computer                            free, slow     small and weak: for testing
-  qwen4       rented (AWS)   $2.24 an hour             5-20 min wait  the best at code of those we run ourselves
+  qwen-big    rented (AWS)   $2.24 an hour             5-20 min wait  the best at code of those we run ourselves
 ```
 
 Each row is a model in one place, so one that runs in two has two rows. Then comes what it costs, and how soon
@@ -347,7 +347,7 @@ What this gives up: features that only one company's own API has.
   `model.toml`, or `--max-cost <dollars>` for one session. That only counts what goes through `ai`, and the
   last answer can go a little over. `ai drill` asks before using every paid model.
   An agent sends the whole conversation again at each step. Kimi charges a twentieth of the price for what it
-  has already read; `glm-5` and `qwen-coder` charge all of it, so in a long session they aren't always cheaper. A
+  has already read; `glm-5` and `qwen-code` charge all of it, so in a long session they aren't always cheaper. A
   new session for each task costs least.
 - **A rented GPU** (`ec2`): `ai start <model> --on ec2`; see below.
 
