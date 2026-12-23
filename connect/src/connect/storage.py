@@ -1,4 +1,4 @@
-"""`ai save` and `ai saved`: our own copies of models and of the servers that run them, in case the
+"""`ai backup` and `ai backups`: our own copies of models and of the servers that run them, in case the
 originals disappear. config.toml says where they can be, as `storage`. In each storage:
 
     <model>/                  the model's files, and SAVED.json, which says which version it is
@@ -27,10 +27,10 @@ from connect.serving import SERVERS, serving
 
 EXAMPLES = """\
 examples:
-  ai save qwen4-35b --to s3                    the model and its server
-  ai save qwen4-35b --to drive --only server   just one of them
-  ai save deepseek-v4.1-flash --to s3 --frozen
-  ai save z-image/pixel-art --to s3            one of its LoRAs
+  ai backup qwen4-35b --to s3                    the model and its server
+  ai backup qwen4-35b --to drive --only server   just one of them
+  ai backup deepseek-v4.1-flash --to s3 --frozen
+  ai backup z-image/pixel-art --to s3            one of its LoRAs
 
 config.toml lists the storages, and how to add one. For one at Amazon, this rents a small machine that
 does the copying (about $0.25 an hour) and deletes itself. For any other, this computer does it.
@@ -165,7 +165,7 @@ def _job(catalog: dict[str, Any], name: str, part: str) -> Job | None:
 
 def save(catalog: dict[str, Any], arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="ai save", epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="ai backup", epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     places = catalog.get("storage", {})
     parser.add_argument("models", nargs="+", metavar="model")
@@ -192,7 +192,7 @@ def save(catalog: dict[str, Any], arguments: list[str]) -> int:
             return 0
         return _save_here(storage, jobs)
     except (ValueError, RuntimeError) as error:
-        print(f"ai save: {error}", file=sys.stderr)
+        print(f"ai backup: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
@@ -284,7 +284,7 @@ def saved(catalog: dict[str, Any]) -> int:
         except RentError:
             pass  # said above
     for problem in problems:
-        print(f"ai saved: {problem}", file=sys.stderr)
+        print(f"ai backups: {problem}", file=sys.stderr)
     return bool(problems)
 
 

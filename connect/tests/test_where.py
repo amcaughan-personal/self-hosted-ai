@@ -8,7 +8,7 @@ import pytest
 
 from connect import __main__ as cli
 from connect import actions, where
-from connect.place import Place
+from connect.place import Place, Up
 
 SERVE = {"source": "a/b@c", "serve": {"gpu_memory": 48}}
 CATALOG = {
@@ -35,7 +35,7 @@ def here(monkeypatch):
         monkeypatch.setattr(module, "running", where.running)
     for module in (cli, where):
         monkeypatch.setattr(module, "served", lambda address: here.get(address, []))
-    monkeypatch.setattr(where.PLACES["ec2"], "running", lambda: [here["rented"]])
+    monkeypatch.setattr(where.PLACES["ec2"], "now", lambda _: Up(here["rented"], False, ""))
     return here
 
 
@@ -100,8 +100,8 @@ def test_a_new_place_needs_only_to_be_listed(here, monkeypatch):
         fits=lambda needs: needs.get("gpu_memory", 0) > 40,
         price=lambda _: "$3.00 an hour",
         about=lambda: ("the cluster", "2 min"),
-        running=lambda: ["usual"],
-        so_far=lambda: "1 h, about $3.00",
+        now=lambda _: Up("usual", True, "$3.00 so far"),
+        so_far=lambda: "$3.00 so far",
     )
     monkeypatch.setitem(where.PLACES, "cluster", cluster)
     catalog = CATALOG | {"backends": CATALOG["backends"] | {"cluster": {"base_url": "c"}}}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run a model whose Dockerfile is its whole server, reachable from this machine only. It needs nothing
-# but Docker, so it's for small models that don't need a GPU. `ai local` runs this.
+# but Docker, so it's for small models that don't need a GPU. `ai start --on local` runs this.
 #
 #   servers/container.sh up <model>    start it. The first time, it's built, which gets the model too
 #   servers/container.sh down          stop it. What was built is kept

@@ -13,8 +13,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from connect import image, lora, menu, music, speech, storage, video, writer
-from connect.actions import NAMES, Action, can, choose
+from connect import control, image, lora, menu, music, speech, storage, video, writer
+from connect.actions import ACTIONS, NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, full_name, load_catalog, makes, served, short_name
 from connect.drill import connections, drill, find_tasks
@@ -24,27 +24,40 @@ from connect.progress import working
 from connect.serving import serving
 from connect.session import Session
 from connect.transcribe import transcribe
-from connect.where import PLACES, places, price, resolve, running
+from connect.where import PLACES, places, price, resolve, running, so_far
 
 REPO = Path(__file__).parents[3]
 
 HELP = """\
 ai: start any AI agent on any model, wherever the model runs.
 
-Usage:
+Start with this:
+  ai               a menu: choose what to do from lists
+
+Or choose a model, use it, and stop it:
+  ai start <model>   start one of our own, on a rented machine (it asks first) or on this computer
+  ai status        what's running, what it has cost, and its address
+  ai stop          stop it, and delete its machine
+  ai models        list the models, where each can run, and what it costs
+
+Use one:
   ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
-  ai menu          choose what to make, and the model, from lists. It stays open for more
-  ai models        list the models, and the backends each is on
   ai image <what>  make a picture
   ai speech <text> read something aloud
   ai music <what>  make music, or a song from your lyrics
   ai video <what>  make a short video
   ai transcribe <recording>  write down what's said in it
-  ai ec2           run one of our own models on a rented GPU machine: `ai ec2 help`
-  ai local         run a model on this computer: `ai local help`
-  ai save <model>  keep a copy of a model and its server: `ai save --help`
-  ai saved         what's saved, and where
+
+In a script, where nobody can be asked:
+  ai exec <model> --rent <dollars> -- <command>
+                   start a model, run a command, then stop the model, even if the command fails.
+                   --rent agrees to pay for a machine, up to that much. `ai start` takes it too
+
+Look after them:
+  ai backup <model>  keep a copy of a model and its server: `ai backup --help`
+  ai backups       check what has a copy, and where
   ai drill         run the same checked tasks on every model and backend, and compare
+  ai ec2           a rented machine: give it longer, or open a shell on it: `ai ec2 help`
   ai help          show this
 
 Options:
@@ -123,8 +136,8 @@ Backends:
 
 If it doesn't work:
   "No AWS credentials", or an expired key    sign in to AWS again, then rerun
-  can't connect to the local backend         start one: ai local up <model>
-  can't connect to the ec2 backend           rent a machine: ai ec2 up <model> (from $0.80 an hour)
+  can't connect to the local backend         start one: ai start <model> --on local
+  can't connect to the ec2 backend           rent a machine: ai start <model> (from $0.80 an hour)
 
 Each model has a folder in {path}/models, whose README explains it.
 Backends are in config.toml beside it, plus your own in ~/.config/ai/config.toml.
@@ -144,11 +157,18 @@ def main() -> None:
     except ValueError as error:
         sys.exit(f"ai: {error}")
     output = Path(catalog.get("output", "~/ai-output")).expanduser()
-    if sys.argv[1:] in (["menu"], ["--menu"]):
-        try:
-            sys.argv[1:] = menu.choose(catalog, output) or sys.exit()
-        except ValueError as error:
-            sys.exit(f"ai: {error}")
+    if sys.argv[1:] in ([], ["menu"]):
+        if not sys.stdin.isatty() or not sys.stderr.isatty():
+            sys.exit(control.status(catalog))
+        with working("Looking for what's running"):
+            up = list(control.up(catalog))
+        title = " and ".join(control.describe(catalog, each) for _, each in up) or "Nothing is running"
+        sys.argv[1:] = menu.choose(catalog, up, title) or sys.exit(control.remind(catalog))
+    commands = {"start": control.start, "exec": control.execute}
+    if sys.argv[1:] and (run := commands.get(sys.argv[1])):
+        sys.exit(run(catalog, sys.argv[2:]))
+    if sys.argv[1:] in (["stop"], ["status"]):
+        sys.exit(control.stop(catalog) if sys.argv[1] == "stop" else control.status(catalog))
     if sys.argv[1:] and sys.argv[1] in PLACES:  # before anything reads its arguments: some are an agent's
         sys.exit(PLACES[sys.argv[1]].main(catalog, sys.argv[2:]))
 
@@ -167,9 +187,9 @@ def main() -> None:
     if command == ["models"]:
         print(_models(catalog))
         return
-    if command[0] == "save":
+    if command[0] in ("backup", "save"):
         sys.exit(storage.save(catalog, command[1:]))
-    if command[0] == "saved":
+    if command[0] in ("backups", "saved"):
         sys.exit(storage.saved(catalog))
     if command[0] == "serving":  # for the scripts in servers/, so not in the help
         try:
@@ -177,18 +197,12 @@ def main() -> None:
         except ValueError as error:
             sys.exit(f"ai: {error}")
         return
-    if command[0] == "serve":  # what the menu's "Only run it" ends in, so not in the help
-        try:
-            sys.exit(PLACES[args.on].offer(catalog, args.model, []))
-        except (ValueError, RuntimeError) as error:
-            sys.exit(f"ai: {error}")
-        except KeyboardInterrupt:
-            sys.exit(130)
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
     if make := (MAKERS | {"session": _session, "transcribe": _transcribe}).get(command[0]):
         try:
             make(catalog, args.model, args.on, command[1:], output)
+            control.remind(catalog)
             return
         except (ValueError, RuntimeError, OSError) as error:
             sys.exit(f"ai: {error}")
@@ -205,7 +219,7 @@ def main() -> None:
         sys.exit(f'ai: {args.model} makes {made}: ai {command} "..." --model {args.model}')
     try:
         connection = resolve(catalog, args.model, args.on)
-        _start_if_needed(catalog, connection, command)
+        _start_if_needed(catalog, connection)
     except (ValueError, RuntimeError) as error:
         sys.exit(f"ai: {error}")
     if shutil.which(command[0]):
@@ -214,7 +228,21 @@ def main() -> None:
         )
     if connection.price:
         sys.exit(_run_metered(command, connection, args.max_cost))
+    if connection.backend in PLACES and so_far(connection.backend):
+        sys.exit(_run_and_remind(catalog, *launch(command, connection)))
     _run(*launch(command, connection))
+
+
+def _run_and_remind(catalog: dict[str, Any], command: list[str], env: dict[str, str]) -> int:
+    """Run an agent on a machine that costs money, and say so when it ends."""
+    # Ctrl-C is for the agent. (A handler, unlike SIG_IGN, isn't passed on to it.)
+    signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        code = subprocess.run(command, env=os.environ | env).returncode
+    except FileNotFoundError:
+        sys.exit(f"ai: {command[0]} isn't installed (`ai help` says how to use ai)")
+    control.remind(catalog)
+    return code
 
 
 def _run_metered(command: list[str], connection: Connection, limit: float | None) -> int:
@@ -238,16 +266,19 @@ def _run_metered(command: list[str], connection: Connection, limit: float | None
                 print(f"ai: {meter.refusal}", file=sys.stderr)
 
 
-def _start_if_needed(catalog: dict[str, Any], connection: Connection, command: list[str]) -> None:
-    """If the model isn't running in a place that this can start, offer to, and run the command
-    there. Only a person can agree: a script has to start it itself."""
+def _start_if_needed(catalog: dict[str, Any], connection: Connection) -> None:
+    """If the model isn't running in a place that this can start, offer to. Only a person can agree: a script
+    has to start it itself."""
     model, backend = connection.model, connection.backend
     if backend not in PLACES or connection.model_id in served(connection.base_url):
         return
-    if not sys.stdin.isatty() or not sys.stderr.isatty():
-        raise ValueError(f"{model} isn't running on {backend}: ai {backend} up {model}")
+    is_a_person = sys.stdin.isatty() and sys.stderr.isatty()
+    up = PLACES[backend].now(catalog)
+    if not is_a_person and (not up or up.model != model):  # it isn't only that nothing is connected to it
+        raise ValueError(f"{model} isn't running on {backend}: ai start {model} --on {backend}")
     try:
-        sys.exit(PLACES[backend].offer(catalog, model, command))
+        if not control.bring_up(catalog, model, backend):
+            sys.exit(1)
     except KeyboardInterrupt:
         sys.exit(130)
 
@@ -271,7 +302,7 @@ def _image(
     args.start = _picture(args.start, output)
     model, backend, action = choose(catalog, "images", model, backend, args.start, args.how)
     learned = lora.find(catalog, model, args.lora) if args.lora else None
-    connection = _maker(catalog, action, model, backend, ["image", *arguments], args.set)
+    connection = _maker(catalog, action, model, backend, args.set)
     if learned:
         args.prompt = f"{learned.begin} {args.prompt}".strip()
         settings = connection.settings | {"lora": lora.send(connection, learned)}
@@ -300,7 +331,7 @@ def _speech(
         raise ValueError('what should it say? ai speech "<text>", or --file <path>')
     text = args.text or args.file.read_text().strip()
     model, backend, action = choose(catalog, "speech", model, backend, args.like, args.how)
-    connection = _maker(catalog, action, model, backend, ["speech", *arguments], args.set)
+    connection = _maker(catalog, action, model, backend, args.set)
     folder = args.out or output / connection.model
     parts = len(speech.pieces(text))
     long = f", in {parts} parts" if parts > 1 else ""
@@ -322,7 +353,7 @@ def _music(
     args = parser.parse_args(arguments)
     model, backend, action = choose(catalog, "music", model, backend, args.lyrics, args.how)
     lyrics = args.lyrics and args.lyrics.read_text().strip()
-    connection = _maker(catalog, action, model, backend, ["music", *arguments], args.set)
+    connection = _maker(catalog, action, model, backend, args.set)
     if args.seconds:
         connection = replace(connection, settings=connection.settings | {"seconds": args.seconds})
     folder = args.out or output / connection.model
@@ -348,8 +379,7 @@ def _video(
     model, backend, action = choose(catalog, "video", model, backend, args.start, args.how)
     if not args.plan and "writer" in catalog["models"].get(model, {}):  # before renting a machine for it
         args.plan = _plan(catalog, model, args.prompt, args.seconds, args.start)
-        arguments = [*arguments, "--plan", args.plan]
-    connection = _maker(catalog, action, model, backend, ["video", *arguments], args.set)
+    connection = _maker(catalog, action, model, backend, args.set)
     asked = {"size": args.size, "seconds": args.seconds}
     settings = connection.settings | {name: value for name, value in asked.items() if value}
     if args.seconds and "num_frames" in settings:  # for a model that has to be told both
@@ -381,7 +411,7 @@ def _transcribe(
     parser.add_argument("--language")
     args = parser.parse_args(arguments)
     model, backend, action = choose(catalog, "transcripts", model, backend, args.recording)
-    connection = _maker(catalog, action, model, backend, ["transcribe", *arguments], [])
+    connection = _maker(catalog, action, model, backend, [])
     print(
         f"Listening with {short_name(catalog, connection.model)} on {connection.backend}...", file=sys.stderr
     )
@@ -436,7 +466,6 @@ def _maker(
     action: Action,
     model: str,
     backend: str | None,
-    command: list[str],
     changes: list[str],
 ) -> Connection:
     """The model, running, with its settings for this action."""
@@ -446,7 +475,7 @@ def _maker(
     usual = {name: value for name, value in connection.settings.items() if name not in NAMES}
     settings = usual | connection.settings.get(action.name, {}) | _settings(changes)
     connection = replace(connection, settings=settings)
-    _start_if_needed(catalog, connection, command)
+    _start_if_needed(catalog, connection)
     return connection
 
 
@@ -476,17 +505,22 @@ def _session(
     """What the menu ends in (so it's not in the help): the same as the command, but it stays open."""
     parser = _file_parser("session")
     parser.add_argument("command", choices=MAKERS)
-    parser.add_argument("prompt")
     parser.add_argument("--from", "--like", "--lyrics", type=Path, dest="start")
     args = parser.parse_args(arguments)
     kind = {"image": "images"}.get(args.command, args.command)
+    model = model or next(name for name in catalog["models"] if makes(catalog, name) == kind)
+    usual = next(a for a in ACTIONS if a.kind == kind and a.name in can(catalog, model))
+    if usual.needs and not args.start:
+        args.start = menu.begin_with(output, usual.needs)
+        if not args.start:
+            return
     model, backend, action = choose(catalog, kind, model, backend, args.start, args.how)
-    connection = _maker(catalog, action, model, backend, ["session", *arguments], [])
+    connection = _maker(catalog, action, model, backend, [])
 
     def make(given: list[str]) -> list[Path]:
         return MAKERS[args.command](catalog, model, connection.backend, given, output)
 
-    begin = {"how": action.name, "start": args.start, "prompt": args.prompt}
+    begin = {"how": action.name, "start": args.start}
     Session(catalog, kind, model, connection.backend, output, make, **begin).run()
 
 

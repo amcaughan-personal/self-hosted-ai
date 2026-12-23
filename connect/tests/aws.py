@@ -1,6 +1,8 @@
 """A pretend AWS, for tests of what rents machines: an `aws` command that keeps everything in a folder."""
 
+import contextlib
 import os
+import signal
 from pathlib import Path
 
 # Keeps the machine as a file, each timer in timers/, and logs each call. FAIL names an action that fails.
@@ -57,4 +59,14 @@ def environment(folder: Path) -> dict[str, str]:
         "PYTHONPATH": str(folder),
         "AI_CONFIG": str(folder),
         "STATE": str(folder),
+        "XDG_STATE_HOME": str(folder / "state"),
     }
+
+
+def disconnect(folder: Path) -> None:
+    """End the connection that stays open in the background, if there is one."""
+    lock = folder / "state/self-hosted-ai/ec2.lock"
+    with contextlib.suppress(OSError, ValueError):
+        pid = int(lock.read_text())
+        if str(folder).encode() in Path(f"/proc/{pid}/environ").read_bytes():
+            os.kill(pid, signal.SIGTERM)

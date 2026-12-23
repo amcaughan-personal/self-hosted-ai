@@ -1,7 +1,7 @@
 # Where models can run. Each model has a folder in models/. `ai <agent> --model <name> --on <backend>`
 # joins the two (connect/); agents and tasks never name either.
 
-# A place that keeps copies of models and their servers, which `ai save` makes. Starting a model looks in
+# A place that keeps copies of models and their servers, which `ai backup` makes. Starting a model looks in
 # these, in this order, for the exact version of each, and then where it's published.
 #   at       a bucket at Amazon: "s3://<bucket>". {account} is your AWS account's number
 #            a bucket at any other company: "https://<their S3 address>/<bucket>"
@@ -20,15 +20,15 @@ at = "s3://self-hosted-ai-models-{account}"
 base_url = "https://bedrock-runtime.us-east-2.amazonaws.com/openai/v1"
 key = { bedrock = "us-east-2" }
 
-# This computer: ai local up <model>
+# This computer: ai start <model> --on local
 [backends.local]
 base_url = "http://localhost:11434/v1"
 context = 32768 # set in servers/ollama.sh
 
-# vLLM on a machine with a GPU, rented from AWS: ai ec2 up <model>. It serves one model at a time.
+# vLLM on a machine with a GPU, rented from AWS: ai start <model>. It serves one model at a time.
 [backends.ec2]
 base_url = "http://localhost:8000/v1"
 
-# Names for models that nothing here can run, so that `ai save` can keep them in case they disappear.
+# Names for models that nothing here can run, so that `ai backup` can keep them in case they disappear.
 [archive]
 "deepseek-v4.1-flash" = "deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaad349c28fa53ee02584ff0b48c1728522"

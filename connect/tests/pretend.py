@@ -21,6 +21,7 @@ class Server:
         self.looks: dict[str, int] = {}
         self.asked: list[tuple[str, str, str]] = []  # the model, the path and what was sent
         self.fail = False  # the next video
+        self.busy = False  # according to its metrics
         server = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -54,6 +55,8 @@ class Server:
                 return {"data": []}
             self.looks[model] = self.looks.get(model, 0) + 1
             return {"data": [{"id": model}] if self.looks[model] > self.loading else []}
+        if path == "/metrics":
+            return b'vllm:num_requests_running{engine="0"} %d.0\n' % self.busy
         if path.endswith("/content"):
             return MP4
         status, self.fail = "failed" if self.fail else "completed", False

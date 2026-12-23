@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154
-# For gpu.sh and container.sh: finds the saved copies of a model and of its server, which `ai save` made.
+# For gpu.sh and container.sh: finds the saved copies of a model and of its server, which `ai backup` made.
 # Each comes from the first storage in config.toml that has this version. `ai serving` gives the
 # `storages` (their name, address and AWS profile), the model's `source`, and which `build` its server is.
 #

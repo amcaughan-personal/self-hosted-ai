@@ -1,4 +1,4 @@
-"""`ai save` and `ai saved`, with a folder. test_ec2.py has the machine that saves to Amazon, and
+"""`ai backup` and `ai backups`, with a folder. test_ec2.py has the machine that saves to Amazon, and
 test_copies.py how what's saved is used."""
 
 import json

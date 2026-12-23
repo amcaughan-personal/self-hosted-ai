@@ -66,7 +66,8 @@ def running(catalog: dict[str, Any], backend: str | None = None) -> Iterator[tup
         found = served(catalog["backends"][name]["base_url"])
         yield from ((m, name) for m in catalog["models"] if places(catalog, m).get(name) in found)
     for name in look:
-        yield from ((m, name) for m in PLACES[name].running() if m in catalog["models"])
+        if (up := PLACES[name].now(catalog)) and up.model in catalog["models"]:
+            yield up.model, name
 
 
 def price(catalog: dict[str, Any], model: str, backend: str) -> str:

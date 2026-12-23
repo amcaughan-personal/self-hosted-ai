@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Save a copy of a model, or of its server, in a folder or a bucket. `ai save` runs this.
+"""Save a copy of a model, or of its server, in a folder or a bucket. `ai backup` runs this.
 
     servers/save.py model openai/gpt-oss-20b@<commit> /mnt/drive/ai/gpt-oss-20b
     servers/save.py server <image> <build> /mnt/drive/ai/servers/gpt-oss-20b
@@ -181,7 +181,7 @@ class Bucket:
         self.frozen = frozen
 
     def has(self, file):
-        """Is it there? Only by size: `ai save` never saves over another version."""
+        """Is it there? Only by size: `ai backup` never saves over another version."""
         prefix = f"{self.prefix}/{file.path}"
         found = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=prefix, MaxKeys=1).get("Contents", [])
         return any(item["Key"] == prefix and item["Size"] == file.size for item in found)

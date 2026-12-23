@@ -5,7 +5,6 @@ No machine may be left without a deadline, which the provider keeps, so it holds
 """
 
 import argparse
-import contextlib
 import re
 import signal
 import sys
@@ -15,8 +14,9 @@ from datetime import datetime
 from typing import Any, NamedTuple, Protocol
 from urllib.parse import urlsplit
 
-from connect.catalog import full_name, served
-from connect.place import ask, example, run_agent
+from connect.background import Background
+from connect.catalog import served
+from connect.place import Up
 from connect.progress import Working, working
 from connect.serving import serving
 
@@ -24,25 +24,16 @@ MAX_HOURS = 12
 HOURS = 4  # unless asked for more or less
 
 HELP = f"""\
-ai {{name}}: rent {{what}} with a GPU, to run one of our own models.
+ai {{name}}: more about {{what}} that `ai start` rented.
 
 Usage:
-  ai {{name}} up <model> [--hours <n>] [-- <agent>...]
-                          rent one for at most n hours (default {HOURS}) and connect. With an agent, start
-                          it on the model, in this folder, once it's ready
-  ai {{name}} connect [-- <agent>...]    connect again to the one that's running
+  ai {{name}} status           its size, cost and deadline
   ai {{name}} extend <n>       n more hours, up to {MAX_HOURS} from now
-  ai {{name}} status           is one running, and until when?
   ai {{name}} shell            a terminal on the machine
-  ai {{name}} down             delete it now (all of them, if there are more)
 
-Examples:
-  ai {{name}} up qwen3.8-27b -- opencode
-  ai {{name}} up z-image-turbo --hours 2       then, in another terminal, as often as you like:
-                                          ai image "a red fox"
-
-It picks the cheapest machine that can run the model, and says what it costs. The machine is
-deleted at its deadline, or after 30 minutes without use, even if this computer is off.
+`ai start <model> --on {{name}}` rents one, for at most {HOURS} hours unless you say --hours, and `ai stop`
+deletes it. It's the cheapest that can run the model. It's also deleted at its deadline, or after 30
+minutes without use, even if this computer is off.
 """
 
 
@@ -77,6 +68,7 @@ class Connection(Protocol):
 
 
 DELETED = "the machine has been deleted"  # an `ended`
+LEAST = 0.5  # hours that are worth renting for: up to 20 minutes of it goes on starting
 
 
 class Rented(ABC):
@@ -128,37 +120,27 @@ class Rented(ABC):
     def notes(self) -> None:  # noqa: B027 (optional)
         """Print what else is running there, for `status`."""
 
+    @property
+    def background(self) -> Background:
+        return Background(self.name)
+
     # --- What place.py asks for
 
     def main(self, catalog: dict[str, Any], arguments: list[str]) -> int:
-        # Everything after the first -- is the agent's.
-        split = arguments.index("--") if "--" in arguments else len(arguments)
-        arguments, agent = arguments[:split], arguments[split + 1 :]
         if not arguments or arguments[0] in ("help", "-h", "--help"):
             print(HELP.format(name=self.name, what=self.what), end="")
             return 0 if arguments else 2
-
         ai = f"ai {self.name}"
         parser = argparse.ArgumentParser(prog=ai, usage=f"{ai} <command> (see `{ai} help`)")
         commands = parser.add_subparsers(dest="command", required=True)
-        up = commands.add_parser("up", usage=f"{ai} up <model> [--hours <n>] [-- <agent>...]")
-        up.add_argument("model")
-        up.add_argument("--hours", type=_hours, default=HOURS)
-        commands.add_parser("connect", usage=f"{ai} connect [-- <agent>...]")
         commands.add_parser("extend", usage=f"{ai} extend <hours>").add_argument("hours", type=_hours)
-        for name in ("status", "shell", "down"):
+        for name in ("status", "shell", "hold"):
             commands.add_parser(name)
         args = parser.parse_args(arguments)
-        if agent and args.command not in ("up", "connect"):
-            parser.error(f"{args.command} doesn't take an agent")
 
         _end_cleanly()
         try:
             match args.command:
-                case "up":
-                    return self._up(catalog, full_name(catalog, args.model), args.hours, agent)
-                case "connect":
-                    return self._connect(catalog, self._need_machines()[0], agent)
                 case "extend":
                     for machine in self._need_machines():
                         self._extend(machine, args.hours)
@@ -167,8 +149,8 @@ class Rented(ABC):
                 case "shell":
                     self.check_tools()
                     self.shell(self._need_machines()[0])
-                case "down":
-                    self._delete_all()
+                case "hold":  # what background.py runs, so not in the help
+                    self._hold(self._address(catalog))
         except (RentError, ValueError) as error:
             print(f"{ai}: {error}", file=sys.stderr)
             return 1
@@ -176,24 +158,42 @@ class Rented(ABC):
             return 130
         return 0
 
-    def offer(self, catalog: dict[str, Any], model: str, command: list[str]) -> int:
-        """Connect to the machine if it's running the model, or rent one if the user agrees. Then run
-        the command on it."""
+    def begin(
+        self, catalog: dict[str, Any], model: str, hours: float | None = None, most: float | None = None
+    ) -> None:
+        """`most` dollars set the deadline too: the provider then deletes it before it can cost more."""
         _end_cleanly()
-        if machine := next(iter(self.machines()), None):
-            if machine.model != model:
-                raise RentError(
-                    f"the rented machine is running {machine.model}: to replace it, ai {self.name} down first"
-                )
-            return self._connect(catalog, machine, command)
-        size = self._size_for(model, catalog["models"][model]["serve"])
-        if not ask(
-            f"{model} isn't running. Rent a machine for it? It's {self._dollars(size.type, 1)} an hour, and"
-            f" ready in 5 to 20 minutes.\nIt's deleted after 30 minutes without use, or {HOURS} hours at"
-            " most."
-        ):
-            return 1
-        return self._up(catalog, model, HOURS, command)
+        machine = next((m for m in self.machines() if m.model == model), None)
+        if not machine:
+            self.check_tools()
+            size = self._size_for(model, catalog["models"][model]["serve"])
+            hours = hours or HOURS
+            if most is not None:
+                hours = min(hours, most * 100 / size.cents)
+                if hours < LEAST:
+                    least = self._dollars(size.type, LEAST)
+                    raise RentError(f"${most:.2f} is too little for {model}: it needs at least {least}")
+            machine = self._launch(model, size, serving(catalog, model), hours)
+        self._attach(catalog, machine)
+
+    def now(self, catalog: dict[str, Any], certain: bool = False) -> Up | None:
+        known = self.background.noted()
+        if not self.background.is_open():  # which would have noticed that the machine is gone
+            try:
+                machine = next(iter(self.machines()), None)
+            except RentError:
+                if certain:
+                    raise
+            else:
+                if not machine:
+                    self.background.forget()
+                    return None
+                if known.get("id") != machine.id:
+                    self._note(machine)
+                known = self.background.noted()
+        if not known:
+            return None
+        return Up(known["model"], known["model"] in served(self._address(catalog)), self.so_far())
 
     def fits(self, needs: dict[str, Any]) -> bool:
         return needs.get("server", "gpu") == "gpu" and self._smallest(needs) is not None
@@ -205,17 +205,12 @@ class Rented(ABC):
     def about(self) -> tuple[str, str]:
         return f"rented ({self.company})", "5-20 min wait"
 
-    def running(self) -> list[str]:
-        """The model on the rented machine, if there is one and the provider says so."""
-        try:
-            return [machine.model for machine in self.machines()]
-        except RentError:
-            return []
-
     def so_far(self) -> str:
-        with contextlib.suppress(RentError):
-            return " and ".join(self._cost(machine) for machine in self.machines())
-        return ""
+        """From what this computer remembers, so that it takes no time."""
+        if not (known := self.background.noted()):
+            return ""
+        spent, hour = (self._dollars(known["type"], hours) for hours in (_hours_since(known["started"]), 1))
+        return f"{spent} so far ({hour} an hour)"
 
     # --- Sizes and costs
 
@@ -240,31 +235,23 @@ class Rented(ABC):
 
     def _cost(self, machine: Machine) -> str:
         """How long it has been running, and roughly what that has cost."""
-        hours = (time.time() - datetime.fromisoformat(machine.started).timestamp()) / 3600
+        hours = _hours_since(machine.started)
         return f"{_minutes(hours * 3600)}, about {self._dollars(machine.type, hours)}"
 
     # --- Starting and deleting it
 
-    def _up(self, catalog: dict[str, Any], model: str, hours: int, agent: list[str]) -> int:
-        self.check_tools()
-        how = serving(catalog, model)
-        size = self._size_for(model, catalog["models"][model]["serve"])
-        return self._connect(catalog, self._launch(model, size, how, hours), agent)
-
-    def _launch(self, model: str, size: Size, how: str, hours: int) -> Machine:
+    def _launch(self, model: str, size: Size, how: str, hours: float) -> Machine:
         if running := self.machines():
-            raise RentError(
-                f"one is already running ({running[0].id}, with {running[0].model}): use connect, extend or"
-                " down"
-            )
+            raise RentError(f"one is already running ({running[0].id}, with {running[0].model}): ai stop")
         rate = self._dollars(size.type, 1)
         print(f"Renting a {size.type} ({size.gpu_memory} GB GPU, {rate} an hour).", flush=True)
         machine = None
         try:  # until its deadline is set, anything that goes wrong (or Ctrl-C) deletes the machine
             machine = self.start(model, size, how)
-            most = f"at most about {self._dollars(size.type, hours)} for {hours} h"
+            most = f"at most about {self._dollars(size.type, hours)} for {hours:.3g} h"
             print(f"Started {machine.id} ({size.type}) for {model}: {most}.", flush=True)
             self._set_deadline(machine, time.time() + hours * 3600)
+            self._note(machine)
         except BaseException as error:
             self._delete_unprotected(machine, rented=not isinstance(error, NothingRented))
             raise
@@ -291,11 +278,13 @@ class Rented(ABC):
                 file=sys.stderr,
             )
 
-    def _delete_all(self) -> None:
+    def end(self, catalog: dict[str, Any]) -> None:
         problems = []
-        for machine in self._need_machines():
+        for machine in self.machines():
             try:
                 self.delete([machine])
+                self.background.close()
+                self.background.forget()
                 print(f"Deleted {machine.id}. It ran {machine.model} for {self._cost(machine)}.")
             except RentError as error:
                 problems.append(f"COULDN'T DELETE {machine.id}: {error}")
@@ -306,13 +295,6 @@ class Rented(ABC):
         if machines := self.machines():
             return machines
         raise RentError("no GPU machine is running")
-
-    def _is_running(self, machine: Machine) -> bool:
-        """False only if the provider says so."""
-        try:
-            return machine.id in (found.id for found in self.machines())
-        except RentError:
-            return True
 
     # --- Its deadline
 
@@ -344,61 +326,67 @@ class Rented(ABC):
             if machine.model in served(address):
                 print(f"Connected: {address}")
             else:
-                print(f"Not connected from here, or still loading: ai {self.name} connect")
+                print(f"Not connected from here, or still loading: ai start {machine.model}")
         if len(machines) > 1:
-            print(
-                f"That's {len(machines)} machines, and you're paying for each:"
-                f" ai {self.name} down deletes them all."
-            )
+            print(f"That's {len(machines)} machines, and you're paying for each: ai stop deletes them all.")
         if unprotected:
-            raise RentError(f"{' and '.join(unprotected)} is running WITHOUT a deadline: use extend or down")
+            which = " and ".join(unprotected)
+            raise RentError(f"{which} is running WITHOUT a deadline: ai {self.name} extend <n>, or ai stop")
 
     # --- Connecting to it
 
     def _address(self, catalog: dict[str, Any]) -> str:
         return catalog["backends"][self.name]["base_url"]
 
-    def _connect(self, catalog: dict[str, Any], machine: Machine, agent: list[str]) -> int:
-        self.check_tools()
+    def _note(self, machine: Machine) -> None:
+        self.background.note(**machine._asdict())
+
+    def _protect(self, machine: Machine) -> None:
         if not self.deadline(machine):  # this computer stopped between renting it and setting one
             print(f"{machine.id} has no deadline, so it gets one: {HOURS} hours from now.")
             self._set_deadline(machine, time.time() + HOURS * 3600)
+
+    def _attach(self, catalog: dict[str, Any], machine: Machine) -> None:
+        """Connect in the background, and wait until the model answers. Ctrl-C only stops the waiting."""
         address = self._address(catalog)
-        print(f"Connecting to {machine.model}. A new machine takes 5 to 20 minutes to load it.", flush=True)
+        if self.background.is_open() and machine.model in served(address):
+            return
+        self.check_tools()
+        self._protect(machine)
+        self._note(machine)
+        self.background.open()
         began = time.time()
-        connection = self.connect(machine, urlsplit(address).port or 80)
         try:
-            with working(f"Waiting for {machine.model}") as line:
-                self._wait_until_ready(connection, machine, address, line)
-            if agent:
-                # Ctrl-C is for the agent. (A handler, unlike SIG_IGN, isn't passed on to it.)
-                signal.signal(signal.SIGINT, lambda *_: None)
-                return run_agent(agent, machine.model, self.name)
-            print(f"Ready after {_minutes(time.time() - began)}. Leave this open, and in another terminal:")
-            print(f"  {example(catalog, machine.model, self.name)}")
-            print("Or point any tool that speaks the OpenAI API at it (any API key will do):")
-            print(f"  address {address}, model {machine.model}")
-            print(f"That's a private tunnel from this computer to {machine.id}: nothing else can reach it.")
-            print("Ctrl-C disconnects, but leaves the machine running.", flush=True)
-            while not connection.ended:
-                time.sleep(1)
-            raise RentError(connection.ended)
-        finally:
-            connection.close()
-            if connection.ended != DELETED and (not agent or self._is_running(machine)):
-                print(
-                    f"Disconnected. {machine.id} is still running, at {self._dollars(machine.type, 1)} an"
-                    f" hour: `ai {self.name} down` deletes it.",
-                    flush=True,
-                )
+            with working(f"Starting {machine.model}. Ctrl-C leaves it to start by itself") as line:
+                self._wait_until_ready(self.background, machine, address, line)
+        except KeyboardInterrupt:
+            print(f"{machine.model} is still starting. `ai` comes back to it.", file=sys.stderr)
+            raise
+        print(f"{machine.model} is up, after {_minutes(time.time() - began)}.", file=sys.stderr)
+
+    def _hold(self, address: str) -> None:
+        """Keep the connection open until the machine is gone."""
+        machine = self._need_machines()[0]
+        with self.background.held() as mine:
+            if not mine:
+                return
+            connection = self.connect(machine, urlsplit(address).port or 80)
+            try:
+                while not connection.ended:
+                    time.sleep(1)
+                if connection.ended == DELETED:
+                    self.background.forget()
+                raise RentError(connection.ended)
+            finally:
+                connection.close()
 
     def _wait_until_ready(
-        self, connection: Connection, machine: Machine, address: str, line: Working
+        self, connection: Background, machine: Machine, address: str, line: Working
     ) -> None:
         shown, unreachable, checks = "", 0, 0
         while machine.model not in served(address):
-            if connection.ended:
-                raise RentError(connection.ended)
+            if why := connection.ended:
+                raise RentError(why)
             if checks % 6 == 0:  # every 30 seconds
                 stage = self.stage(machine)
                 if stage and stage != shown:
@@ -407,14 +395,13 @@ class Rented(ABC):
                 # Not on the first look: it may have been fixed since, and it's only just connecting.
                 if stage.startswith("FAILED") and checks:
                     raise RentError(
-                        f"the model didn't start. To look: ai {self.name} shell."
-                        f" To delete it: ai {self.name} down"
+                        f"the model didn't start. To look: ai {self.name} shell. To delete it: ai stop"
                     )
                 unreachable += stage == "model ready"
                 if unreachable == 5:
                     raise RentError(
                         "the model is ready, but the tunnel isn't getting through."
-                        f" Try: ai {self.name} connect"
+                        f" Try: ai start {machine.model}"
                     )
             checks += 1
             time.sleep(5)
@@ -430,6 +417,10 @@ def _hours(text: str) -> int:
     if not re.fullmatch(r"[1-9][0-9]?", text) or int(text) > MAX_HOURS:
         raise argparse.ArgumentTypeError(f"must be a whole number from 1 to {MAX_HOURS}")
     return int(text)
+
+
+def _hours_since(started: str) -> float:
+    return (time.time() - datetime.fromisoformat(started).timestamp()) / 3600
 
 
 def _clock(moment: float) -> str:

@@ -44,13 +44,13 @@ def rent(jobs: list[tuple[Job, list[str]]], storage: Storage, frozen: bool) -> N
         raise
     what = ", ".join(f"{job.model}'s {'model' if job.source else 'server'}" for job, _ in jobs)
     print(f"{machine} is saving {what} to {storage.name}, for about $0.25 an hour.")
-    print("It deletes itself when it's done. To check: ai saved")
+    print("It deletes itself when it's done. To check: ai backups")
 
 
 def _delete(machine: str) -> None:
     for stop in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
         signal.signal(stop, signal.SIG_IGN)
-    print("ai save: that didn't finish, so deleting the machine", file=sys.stderr)
+    print("ai backup: that didn't finish, so deleting the machine", file=sys.stderr)
     try:
         # Even after an error, AWS may have started one, and can take a moment to list it.
         for _ in range(4):
@@ -59,7 +59,9 @@ def _delete(machine: str) -> None:
                 return
             time.sleep(5)
     except RentError as error:
-        print(f"ai save: COULDN'T DELETE {machine or 'it'}: check the AWS console. {error}", file=sys.stderr)
+        print(
+            f"ai backup: COULDN'T DELETE {machine or 'it'}: check the AWS console. {error}", file=sys.stderr
+        )
 
 
 def _boot_script(jobs: list[tuple[Job, list[str]]], storage: Storage, frozen: bool) -> str:
