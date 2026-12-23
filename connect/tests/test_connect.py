@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from botocore.exceptions import EndpointConnectionError
 from folders import write
 
 from connect.agents import launch, launch_task
@@ -44,6 +45,17 @@ def test_bedrock_keys_are_made_from_the_aws_session(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIAEXAMPLE")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "example")
     assert resolve(CATALOG, "big").api_key.startswith("bedrock-api-key-")
+
+
+def test_without_aws_the_error_says_what_else_there_is(monkeypatch):
+    def fail(region):
+        raise EndpointConnectionError(endpoint_url="https://aws.example.com")
+
+    monkeypatch.setattr("aws_bedrock_token_generator.provide_token", fail)
+    with pytest.raises(
+        ValueError, match="aws needs AWS, and signing in to it failed: Could not connect.*\n.*ai models"
+    ):
+        resolve(CATALOG, "big")
 
 
 def test_mistakes_say_what_to_do(monkeypatch):
@@ -209,5 +221,6 @@ def test_an_unwatched_opencode_may_only_touch_files(tmp_path):
     )
     rules = json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"]
     assert env["XDG_DATA_HOME"].startswith(str(tmp_path / "own"))
+    assert not env["MISE_DATA_DIR"].startswith(str(tmp_path / "own"))  # or it wouldn't find opencode
     assert rules[0] == {"action": "*", "resource": "*", "effect": "deny"}
     assert {rule["action"] for rule in rules[1:]} == {"read", "edit", "glob", "grep", "list"}

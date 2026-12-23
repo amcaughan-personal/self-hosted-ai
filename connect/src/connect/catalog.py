@@ -63,7 +63,14 @@ def api_key(backend: str, spec: dict[str, str] | None) -> str:
         case {"bedrock": region}:
             # Signed locally from the AWS session; lasts up to 12 hours, or until the session ends.
             from aws_bedrock_token_generator import provide_token
+            from botocore.exceptions import BotoCoreError, ClientError
 
-            return provide_token(region=region)
+            try:
+                return provide_token(region=region)
+            except (BotoCoreError, ClientError) as error:
+                raise ValueError(
+                    f"{backend} needs AWS, and signing in to it failed: {error}\n"
+                    "Try `aws sso login`, or a model that isn't on it (`ai models`)"
+                ) from None
         case _:
             raise ValueError(f"{backend}: unknown kind of key {spec!r}")
