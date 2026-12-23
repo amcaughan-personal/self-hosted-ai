@@ -17,7 +17,9 @@ fps = 24
 num_inference_steps = 50
 guidance_scale = 5.0
 flow_shift = 5.0
-negative_prompt = "blurry, low quality, static, distorted, artifacts, watermark, text"
+# What to avoid, in its makers' own words, which it was made with: garish or overexposed, frozen, blurred, subtitles,
+# grey, low quality, extra fingers, badly drawn hands and faces, deformed, messy or crowded, walking backwards.
+negative_prompt = "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
 
 [serve]
 gpu_memory = 48 # a clip takes about 30
