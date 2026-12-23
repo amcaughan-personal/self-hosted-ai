@@ -29,6 +29,7 @@ API, a key, and the model's name there. Some words mean one thing here:
 | The menu | `menu.py` (what it asks), `picker.py` (drawing lists), `session.py` (what stays open afterwards), `progress.py` (the line that turns) |
 | A new kind of thing to make | `music.py` is the smallest example. Also `actions.py`, `KINDS` in `menu.py`, `example` in `place.py`, and in `__main__.py` a function, `MAKERS`, `HELP` and `_models` |
 | A LoRA | the README's "Use a LoRA", and `models/z-image-turbo/loras/`. No code |
+| Training LoRAs | `training.py`, `[train]` in `model.toml`, and the model's `train/`, a server of its own. Example: `models/z-image-turbo/train` |
 | How LoRAs work | `lora.py`, `servers/incoming.py` (how a server takes files), and `loras` under `[run]` in `model.toml` |
 | Backups | `storage.py`, `saver.py`, `servers/save.py`, `servers/storage.sh` |
 | What a rented machine does | `servers/ec2-boot.sh`, then `servers/gpu.sh`. `servers/stop-when-idle.sh` deletes it when it isn't used |

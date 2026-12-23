@@ -12,6 +12,9 @@ def nothing_is_running(monkeypatch, tmp_path):
         monkeypatch.setattr(module, "running", lambda *_: iter(()))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))  # and none sees what's really up
 
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))  # nor what this user has made
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+
     def refuse(*_, **__):
         raise RentError("a test asked the real AWS")
 

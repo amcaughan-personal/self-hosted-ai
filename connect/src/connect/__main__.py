@@ -13,10 +13,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from connect import control, image, lora, menu, music, speech, storage, video, writer
+from connect import control, image, lora, menu, music, speech, storage, training, video, writer
 from connect.actions import ACTIONS, NAMES, Action, can, choose
 from connect.agents import launch
-from connect.catalog import Connection, full_name, load_catalog, makes, served, short_name
+from connect.catalog import Connection, full_name, load_catalog, makes, output_folder, served, short_name
 from connect.drill import connections, drill, find_tasks
 from connect.meter import metered
 from connect.place import ask
@@ -47,6 +47,10 @@ Use one:
   ai music <what>  make music, or a song from your lyrics
   ai video <what>  make a short video
   ai transcribe <recording>  write down what's said in it
+
+Teach one something new, such as a way of drawing:
+  ai train <model> <name> <folder>
+                   from a folder of examples. Then use it with --lora <name>. More: ai train --help
 
 In a script, where nobody can be asked:
   ai exec <model> --rent <dollars> -- <command>
@@ -156,7 +160,7 @@ def main() -> None:
         catalog = load_catalog(path, own)
     except ValueError as error:
         sys.exit(f"ai: {error}")
-    output = Path(catalog.get("output", "~/ai-output")).expanduser()
+    output = output_folder(catalog)
     if sys.argv[1:] in ([], ["menu"]):
         if not sys.stdin.isatty() or not sys.stderr.isatty():
             sys.exit(control.status(catalog))
@@ -167,6 +171,8 @@ def main() -> None:
     commands = {"start": control.start, "exec": control.execute}
     if sys.argv[1:] and (run := commands.get(sys.argv[1])):
         sys.exit(run(catalog, sys.argv[2:]))
+    if sys.argv[1:2] == ["train"]:
+        sys.exit(_train(catalog, sys.argv[2:]))
     if sys.argv[1:] in (["stop"], ["status"]):
         sys.exit(control.stop(catalog) if sys.argv[1] == "stop" else control.status(catalog))
     if sys.argv[1:] and sys.argv[1] in PLACES:  # before anything reads its arguments: some are an agent's
@@ -193,7 +199,7 @@ def main() -> None:
         sys.exit(storage.saved(catalog))
     if command[0] == "serving":  # for the scripts in servers/, so not in the help
         try:
-            print(serving(catalog, *command[1:]))
+            print(serving(training.with_trainers(catalog), *command[1:]))
         except ValueError as error:
             sys.exit(f"ai: {error}")
         return
@@ -490,10 +496,35 @@ def _show(made: Iterable[Path], folder: Path, about: Callable[[Path], str] = lam
         print(path.resolve(), flush=True)
         print(f"  took {time.time() - began:.0f} s{about(path)}", file=sys.stderr)
         began = time.time()
+    _in_windows(folder)
+    return files
+
+
+def _in_windows(folder: Path) -> None:
     if shutil.which("wslpath"):
         windows = subprocess.run(["wslpath", "-w", folder.resolve()], capture_output=True, text=True)
         print(f"In Windows: {windows.stdout.strip()}", file=sys.stderr)
-    return files
+
+
+def _train(catalog: dict[str, Any], arguments: list[str]) -> int:
+    try:
+        folder = training.train(catalog, arguments)
+    except (ValueError, RuntimeError, OSError) as error:
+        print(f"ai train: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    if not folder:
+        return 1
+    print(folder)
+    _in_windows(folder)
+    model, name = folder.parents[1].name, folder.name
+    print(
+        f"compare.jpg there shows each step. If an earlier one looks better, change `source` in lora.toml.\n"
+        f'To use it: ai image "a red fox" --model {short_name(catalog, model)} --lora {name}',
+        file=sys.stderr,
+    )
+    return 0
 
 
 def _next(made: Iterator[Path]) -> Path | None:

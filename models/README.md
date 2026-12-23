@@ -8,6 +8,7 @@ Each model has a folder here, named after it:
 | `Dockerfile` | the server that runs it, with its options, if we can run it ourselves |
 | `server.py` | the model's half of a server of our own, if vLLM can't run it (`servers/custom.py`) |
 | `prompt.md` | how to write its prompts, if it has a `writer` |
+| `train/` | the server that trains LoRAs for it, with a `Dockerfile` and `server.py` of its own |
 | `loras/<name>/lora.toml` | a LoRA for it: its `source`, and the words that prompts have to `begin` with, if any |
 
 Other files are for the Dockerfile to copy in.
@@ -31,6 +32,7 @@ The first lines are for choosing it. Then a section for each other thing, and on
 | `[prompt]` | how your words are put to it |
 | `[settings]` | what's sent with every request |
 | `[choices]` | the settings that the menu offers |
+| `[train]` | how `ai train` teaches it something |
 
 It has `[run]`, `[hosted.<backend>]`, or both. It never names a place that rents machines, only what it needs, so a
 new place can run every model that fits.
@@ -83,3 +85,15 @@ new place can run every model that fits.
 **`[settings]`**: for one that doesn't write text. Those under the name of something it `does` are only for that.
 
 **`[choices]`**: the values to pick from, for some of the settings.
+
+**`[train]`**, if `ai train` can make LoRAs for it. It needs `loras = true` too, and a `train/` folder, whose
+`server.py` makes `step-<n>.safetensors` and test pictures called `step-<n>-<which>.jpg`, and lists them in
+`look` (`servers/custom.py`). Example: `z-image-turbo`.
+
+- `examples`: what it learns from. So far, `pictures`.
+- `gpu_memory`, `memory`: as under `[run]`, but for training.
+- `source`: what to train, if that's not the same as what `[run]` uses.
+- `steps`: how long to train.
+- `save_every`: after how many steps to keep a version, and make the test pictures.
+- `seconds`: how long a step takes, to say beforehand how long it will be.
+- `try`: the test pictures to make.

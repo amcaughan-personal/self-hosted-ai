@@ -20,3 +20,16 @@ redraw = { strength = 0.8 } # up to 1, which keeps less. 0.6 barely changes it
 
 [choices]
 size = ["1024x1024", "1280x720", "720x1280"]
+
+[train]
+examples = "pictures"
+gpu_memory = 28 # it uses 24.3
+steps = 2000
+save_every = 500
+seconds = 1.2 # a step, including the test pictures
+try = [
+  "a cat asleep on a red roof",
+  "a clown riding a bicycle",
+  "a village by the sea with sailing boats",
+  "an owl in a tree at night",
+]

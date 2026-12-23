@@ -6,6 +6,13 @@ A model's own half is server.py in its folder, with two functions:
     make(loaded, request)    the finished file, as bytes, for one request: a dict with what `ai` sent.
                              A ValueError is for a request that can't work, and its text is the reason
 
+If that takes so long that the connection could break, it can also have:
+
+    look(name)               a file that it has made so far, or None if there's no such file. Without a name,
+                             a dict that says how far it has got. `ai train` needs its `step`, and its
+                             `files`, with their sizes. This adds the request's `id`, and its `state`:
+                             working, done or failed. They're at /v1/made/<name>
+
 This adds what gpu.sh, `ai` and stop-when-idle.sh expect of any server. gpu.sh starts it as it does vLLM:
 <model> [--revision <commit>] --served-model-name <name>. `ai serving` adds this file to the folder.
 """
@@ -25,6 +32,7 @@ class Handler(BaseHTTPRequestHandler):
     one_at_a_time = threading.Lock()
     counting = threading.Lock()
     unfinished = finished = 0
+    last = {}  # the latest request, for look
 
     def do_GET(self):
         if self.path == "/health":
@@ -35,6 +43,11 @@ class Handler(BaseHTTPRequestHandler):
             lines = f"custom:num_requests_running{{}} {self.unfinished}\n"
             lines += f"custom:requests_success_total{{}} {self.finished}\n"
             self.answer(200, lines.encode())
+        elif self.path.startswith("/v1/made/") and hasattr(server, "look"):
+            last = dict(self.last)  # before looking, so that `done` is never sent without the last files
+            name = self.path.removeprefix("/v1/made/")
+            found = server.look(name)
+            self.answer(404 if found is None else 200, (found or b"") if name else found | last)
         else:
             self.answer(404, {"error": f"nothing is at {self.path}"})
 
@@ -42,8 +55,7 @@ class Handler(BaseHTTPRequestHandler):
         self.count(unfinished=1)
         try:
             request = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            with self.one_at_a_time:
-                made = server.make(self.loaded, request)
+            made = self.make(request)
             self.count(finished=1)
             self.answer(200, made)
         except ValueError as error:
@@ -55,6 +67,17 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(500, {"error": f"{type(error).__name__}: {error}"})
         finally:
             self.count(unfinished=-1)
+
+    def make(self, request):
+        with self.one_at_a_time:
+            Handler.last = {"id": request.get("id"), "state": "working"}
+            try:
+                made = server.make(self.loaded, request)
+            except Exception as error:
+                Handler.last = self.last | {"state": "failed", "why": f"{error}"}
+                raise
+            Handler.last = self.last | {"state": "done"}
+            return made
 
     def count(self, unfinished=0, finished=0):
         with self.counting:

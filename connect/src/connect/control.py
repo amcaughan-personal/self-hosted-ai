@@ -68,7 +68,7 @@ def start(catalog: dict[str, Any], arguments: list[str]) -> int:
     parser.add_argument("model", nargs="?")
     args = parser.parse_args(arguments)
     try:
-        if not (chosen := _which(catalog, args.model, args.on)):
+        if not (chosen := which(catalog, args.model, args.on)):
             return 1
         model, place = chosen
         if not bring_up(catalog, model, place, args.hours, args.rent):
@@ -94,7 +94,7 @@ def execute(catalog: dict[str, Any], arguments: list[str]) -> int:
         parser.error("which command? Put it after --")
     place, ours = "", False
     try:
-        model, place = _which(catalog, args.model, args.on) or ("", "")
+        model, place = which(catalog, args.model, args.on) or ("", "")
         ours = not any(name == place for name, _ in up(catalog, certain=True))
         if not bring_up(catalog, model, place, args.hours, args.rent):
             ours = False  # nothing was started
@@ -182,7 +182,7 @@ def _stop(catalog: dict[str, Any], place: str) -> int:
     return 0
 
 
-def _which(catalog: dict[str, Any], model: str | None, place: str | None) -> tuple[str, str] | None:
+def which(catalog: dict[str, Any], model: str | None, place: str | None) -> tuple[str, str] | None:
     """The model asked for, and where. A person who doesn't say is asked."""
     if place and place not in PLACES:
         raise ValueError(f"nothing can be started on {place!r} (it can on: {', '.join(PLACES)})")
@@ -250,7 +250,7 @@ def _parser(name: str, usage: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=f"ai {name}", usage=f"ai {name} {usage}")
     parser.add_argument("--on", help="where: " + ", ".join(PLACES))
     parser.add_argument("--hours", type=_hours, help="at most this long, if it's rented (default: 4)")
-    parser.add_argument("--rent", type=_dollars, help="agree to pay for a machine, at most this many dollars")
+    parser.add_argument("--rent", type=dollars, help="agree to pay for a machine, at most this many dollars")
     return parser
 
 
@@ -258,7 +258,7 @@ def _hours(text: str) -> float:
     return _number(text, 0.5, 12)
 
 
-def _dollars(text: str) -> float:
+def dollars(text: str) -> float:
     return _number(text, 0.01, 100)
 
 
