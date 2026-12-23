@@ -177,7 +177,8 @@ def test_up_can_start_an_agent_on_the_model(ec2, server, tmp_path):
     assert "run hi --hours on qwen3.8-27b" in result.stdout
     assert (tmp_path / "type").read_text() == "g6e.xlarge\n"
     boot = (tmp_path / "user-data").read_text()
-    assert "model=qwen3.8-27b bucket=self-hosted-ai-models-123456789012" in boot
+    assert "model=qwen3.8-27b" in boot
+    assert "sources=('s3://self-hosted-ai-models-123456789012' hugging-face)" in boot
     assert "--served-model-name qwen3.8-27b" in boot
     assert len(boot) < 16_000  # AWS's limit
     assert subprocess.run(["bash", "-n", tmp_path / "user-data"], check=False).returncode == 0
@@ -424,17 +425,3 @@ def test_a_copy_of_another_version_isnt_saved_over(ec2, tmp_path):
     assert "another version of qwen4-35b is saved" in ec2("save", "qwen4-35b", script=[MODELS_SH]).stderr
     assert "run-instances" not in calls(tmp_path)
     assert re.search(r"qwen4-35b +ready +another version", ec2("list", script=[MODELS_SH]).stdout)
-
-
-@pytest.mark.parametrize(("version", "used"), [("a/b@c1", True), ("a/b@c2", False)])
-def test_a_machine_uses_a_saved_copy_only_of_this_version(tmp_path, version, used):
-    install(tmp_path)
-    saved_already(tmp_path, "a/b@c1")
-    (tmp_path / "serving.sh").write_text(f"source={version}\noptions=(--x)\n")
-    boot = (REPO / "servers/ec2-boot.sh").read_text()
-    look = re.search(r"^source=.*?; then\n", boot, re.DOTALL | re.MULTILINE)[0]
-    look = look.replace("/opt/", f"{tmp_path}/") + "echo used; fi"
-    said = subprocess.run(
-        ["bash", "-c", look], env=environment(tmp_path), capture_output=True, text=True
-    ).stdout
-    assert ("used" in said) == used

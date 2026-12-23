@@ -378,8 +378,8 @@ def price(needs: dict[str, Any]) -> str:
 def _boot_script(model: str, container: str) -> str:
     account = _aws("sts", "get-caller-identity", "--query", "Account", "--output", "text")
     files = {name: (SERVERS / name).read_text() for name in ("stop-when-idle.sh", "vllm.sh")}
-    files["serving.sh"] = container
-    lines = ["#!/bin/bash", f"model={model} bucket=self-hosted-ai-models-{account}"]
+    files["serving.sh"] = container.replace("{account}", account)
+    lines = ["#!/bin/bash", f"model={model}"]
     for name, content in files.items():
         lines += [f"cat >/opt/{name} <<'END_OF_FILE'", content, "END_OF_FILE"]
     return "\n".join([*lines, (SERVERS / "ec2-boot.sh").read_text()])
