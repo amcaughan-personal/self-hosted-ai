@@ -114,7 +114,7 @@ class Rented(ABC):
 
     @abstractmethod
     def stage(self, machine: Machine) -> str:
-        """What it last said it's doing (the "stage:" lines of servers/vllm.sh), or nothing."""
+        """What it last said it's doing (the "stage:" lines of servers/gpu.sh), or nothing."""
 
     @abstractmethod
     def shell(self, machine: Machine) -> None:
@@ -194,7 +194,7 @@ class Rented(ABC):
         return self._up(catalog, model, HOURS, command)
 
     def fits(self, needs: dict[str, Any]) -> bool:
-        return needs.get("server", "vllm") == "vllm" and self._smallest(needs) is not None
+        return needs.get("server", "gpu") == "gpu" and self._smallest(needs) is not None
 
     def price(self, needs: dict[str, Any]) -> str:
         size = self._smallest(needs)

@@ -22,7 +22,7 @@ def test_every_model_of_our_own_says_how_to_run_it(name):
     assert re.fullmatch(r"[^@]+/[^@]+@[0-9a-f]{40}", model["source"])
     dockerfile = (REPO / "models" / name / "Dockerfile").read_text()
     assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}( AS build)?$", dockerfile, re.MULTILINE)
-    assert (REPO / "servers" / f"{model['serve'].get('server', 'vllm')}.sh").exists()
+    assert (REPO / "servers" / f"{model['serve'].get('server', 'gpu')}.sh").exists()
     assert len(serving(CATALOG, name)) < 6000  # AWS takes 16 KB for everything a machine starts with
 
 
@@ -52,7 +52,7 @@ def test_the_container_is_started_with_what_the_model_says(tmp_path, copy):
     }
 
     def up(name):
-        subprocess.run([REPO / "servers" / "vllm.sh", "up", name], env=env, check=True)
+        subprocess.run([REPO / "servers" / "gpu.sh", "up", name], env=env, check=True)
         return "|".join((tmp_path / "log").read_text().splitlines())
 
     model = "/model" if copy else "a/b|--revision|c1"

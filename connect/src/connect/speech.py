@@ -39,7 +39,7 @@ def make(
         same = copy or _as_url(_start_of(spoken[0]), "audio/wav")
         spoken += [_say(connection, piece, number, voice if like else None, same) for piece in rest]
         about = json.dumps(notes | {"seed": number}, ensure_ascii=False)
-        yield save(_with_note(_joined(spoken), about), folder, text, number, "wav")
+        yield save(with_note(_joined(spoken), about), folder, text, number, "wav")
 
 
 def _say(connection: Connection, text: str, seed: int, voice: str | None, copy: str | None) -> bytes:
@@ -95,7 +95,7 @@ def seconds(path: Path) -> float:
         return wav.getnframes() / wav.getframerate()
 
 
-def _with_note(wav: bytes, text: str) -> bytes:
+def with_note(wav: bytes, text: str) -> bytes:
     """Add a comment to a WAV, as its last part."""
     if wav[:4] != b"RIFF":
         return wav

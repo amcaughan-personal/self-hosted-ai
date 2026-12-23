@@ -1,0 +1,19 @@
+# Makes music: ai music. The bigger ("XL"), quick ("turbo") version, for the Diffusers library.
+alias = "ace-step"
+about = "songs and instrumentals, up to 10 minutes"
+makes = "music"
+default = true
+source = "ACE-Music/acestep-v15-xl-turbo-diffusers@200ba991ae448051e14b0183157e35c2d27c9fb0"
+
+[does]
+new = "up to 10 minutes long"
+song = "up to 10 minutes long; many languages"
+
+[choices]
+seconds = [30, 60, 120, 240]
+
+[settings]
+seconds = 60
+
+[serve]
+gpu_memory = 24

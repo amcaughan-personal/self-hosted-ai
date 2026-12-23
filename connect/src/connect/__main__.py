@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from connect import image, menu, speech, storage, video, writer
+from connect import image, menu, music, speech, storage, video, writer
 from connect.actions import NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, full_name, load_catalog, makes, served, short_name
@@ -36,6 +36,7 @@ Usage:
   ai models        list the models, and the backends each is on
   ai image <what>  make a picture
   ai speech <text> read something aloud
+  ai music <what>  make music, or a song from your lyrics
   ai video <what>  make a short video
   ai transcribe <recording>  write down what's said in it
   ai ec2           run one of our own models on a rented GPU machine: `ai ec2 help`
@@ -83,6 +84,12 @@ Speech:
     --file <path>          read a text file instead
     --out, --set, --count, --seed    as for images
 
+Music:
+  ai music "slow jazz piano, rainy evening" [--model <name>] [--on <backend>]
+    --lyrics <path>       a text file to sing. Lines like [verse] and [chorus] say what each part is
+    --seconds <n>         default: the model's own
+    --out, --set, --count, --seed    as for images
+
 Video:
   ai video "a red fox running through snow" [--model <name>] [--on <backend>]
     --from <picture>       begin with a picture, or `last`: the last one from `ai image`
@@ -122,7 +129,7 @@ Backends are in config.toml beside it, plus your own in ~/.config/ai/config.toml
 Set AI_CONFIG to use another folder with those two instead.
 
 Your settings, also in ~/.config/ai/config.toml:
-  output = "<folder>"   where pictures, speech and videos are saved
+  output = "<folder>"   where pictures, speech, music and videos are saved
 """
 
 
@@ -290,6 +297,28 @@ def _speech(
     return _show(made, folder, lambda path: f", plays for {speech.seconds(path):.0f} s")
 
 
+def _music(
+    catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
+) -> list[Path]:
+    parser = _file_parser("music")
+    parser.add_argument("prompt")
+    parser.add_argument("--lyrics", type=Path)
+    parser.add_argument("--seconds", type=int)
+    args = parser.parse_args(arguments)
+    model, backend, action = choose(catalog, "music", model, backend, args.lyrics, args.how)
+    lyrics = args.lyrics and args.lyrics.read_text().strip()
+    connection = _maker(catalog, action, model, backend, ["music", *arguments], args.set)
+    if args.seconds:
+        connection = replace(connection, settings=connection.settings | {"seconds": args.seconds})
+    folder = args.out or output / connection.model
+    print(
+        f"Making music with {short_name(catalog, connection.model)} on {connection.backend}...",
+        file=sys.stderr,
+    )
+    made = music.make(connection, args.prompt, folder, lyrics, args.count, args.seed)
+    return _show(made, folder, lambda path: f", plays for {speech.seconds(path):.0f} s")
+
+
 def _video(
     catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], output: Path
 ) -> list[Path]:
@@ -372,7 +401,7 @@ def _picture(name: str | None, output: Path) -> Path | None:
 
 
 def _file_parser(command: str) -> argparse.ArgumentParser:
-    """The options that `ai image`, `ai speech` and `ai video` share."""
+    """The options that `ai image`, `ai speech`, `ai music` and `ai video` share."""
     parser = argparse.ArgumentParser(
         prog=f"ai {command}", usage=f'ai {command} "<what>" [options] (see `ai help`)'
     )
@@ -424,7 +453,7 @@ def _session(
     parser = _file_parser("session")
     parser.add_argument("command", choices=MAKERS)
     parser.add_argument("prompt")
-    parser.add_argument("--from", "--like", type=Path, dest="start")
+    parser.add_argument("--from", "--like", "--lyrics", type=Path, dest="start")
     args = parser.parse_args(arguments)
     kind = {"image": "images"}.get(args.command, args.command)
     model, backend, action = choose(catalog, kind, model, backend, args.start, args.how)
@@ -437,7 +466,7 @@ def _session(
     Session(catalog, kind, model, connection.backend, output, make, **begin).run()
 
 
-MAKERS = {"image": _image, "speech": _speech, "video": _video}
+MAKERS = {"image": _image, "speech": _speech, "music": _music, "video": _video}
 
 
 def _settings(changes: list[str]) -> dict[str, Any]:
@@ -509,6 +538,7 @@ def _models(catalog: dict[str, Any]) -> str:
         made = {
             "images": "  makes pictures",
             "speech": "  speaks",
+            "music": "  makes music",
             "video": "  makes videos",
             "transcripts": "  writes down speech",
         }.get(makes(catalog, name), "")

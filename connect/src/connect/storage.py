@@ -43,7 +43,7 @@ class Job(NamedTuple):
 
     @property
     def image(self) -> str:
-        return f"self-hosted-ai:{self.model}"  # as in vllm.sh and container.sh
+        return f"self-hosted-ai:{self.model}"  # as in gpu.sh and container.sh
 
     def command(self, storage: Storage) -> list[str]:
         """What to run servers/save.py with."""

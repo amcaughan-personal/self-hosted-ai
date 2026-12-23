@@ -1,4 +1,4 @@
-"""What the menu opens for pictures, speech and video: ask, see the result, ask again."""
+"""What the menu opens for pictures, speech, music and video: ask, see the result, ask again."""
 
 import os
 import sys
@@ -13,7 +13,7 @@ from connect.catalog import makes
 from connect.menu import KINDS, begin_with, pick, which_model
 from connect.where import PLACES, price, so_far
 
-Make = Callable[[list[str]], list[Path]]  # `ai image`, `ai speech` or `ai video`, given its arguments
+Make = Callable[[list[str]], list[Path]]  # `ai image`, `ai speech` and so on, given its arguments
 FLAGS = ("size", "seconds", "voice")  # choices with an option of their own; others go through --set
 
 
@@ -101,7 +101,7 @@ class Session:
     def _make(self) -> None:
         arguments = [self.prompt]
         if self.start:
-            arguments += ["--like" if self.kind == "speech" else "--from", str(self.start)]
+            arguments += [self.actions[self.how].flag, str(self.start)]
             arguments += ["--how", self.how]
         for name, value in self.chosen.items():
             arguments += [f"--{name}", value] if name in FLAGS else ["--set", f"{name}={value}"]

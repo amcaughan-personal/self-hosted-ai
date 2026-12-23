@@ -1,4 +1,4 @@
-"""`ai ec2`: the `ec2` backend on a rented AWS machine, serving one model with servers/vllm.sh.
+"""`ai ec2`: the `ec2` backend on a rented AWS machine, serving one model with servers/gpu.sh.
 
 It has no open ports: a Session Manager tunnel makes it the backend's address in config.toml. Its
 deadline is a timer in AWS. Uses the `aws` command, which already knows how you sign in.
@@ -201,7 +201,7 @@ def find_saver() -> str:
 
 
 def _boot_script(model: str, serving: str) -> str:
-    files = {name: (SERVERS / name).read_text() for name in ("stop-when-idle.sh", "storage.sh", "vllm.sh")}
+    files = {name: (SERVERS / name).read_text() for name in ("stop-when-idle.sh", "storage.sh", "gpu.sh")}
     files["serving.sh"] = serving.replace("{account}", account())
     lines = ["#!/bin/bash", f"model={model}"]
     for name, content in files.items():

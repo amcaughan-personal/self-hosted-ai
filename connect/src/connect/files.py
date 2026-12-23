@@ -1,4 +1,4 @@
-"""What `ai image`, `ai speech` and `ai video` share: asking a server for a file, and saving it."""
+"""What `ai image`, `ai speech` and the like share: asking a server for a file, and saving it."""
 
 import json
 import mimetypes

@@ -40,6 +40,7 @@ def example(catalog: dict[str, Any], model: str, backend: str) -> str:
     commands = {
         "images": 'ai image "a red fox"',
         "speech": 'ai speech "Hello there."',
+        "music": 'ai music "slow jazz piano"',
         "video": 'ai video "a red fox running"',
         "transcripts": "ai transcribe recording.mp3",
     }
