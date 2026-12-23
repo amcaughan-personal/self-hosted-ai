@@ -274,7 +274,7 @@ def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, s
     """The prompt that this video model needs, written by the text model it names."""
     entry = catalog["models"][model]
     how = entry["writer"]
-    connection = resolve(catalog, how["model"], how["on"])
+    connection = resolve(catalog, how["model"], how["backend"])
     rules = (entry["folder"] / how["rules"]).read_text()
     print(f"Planning the scene with {connection.model} on {connection.backend}...", file=sys.stderr)
     return writer.write(connection, how, rules, idea, seconds or entry["settings"]["seconds"], start)
