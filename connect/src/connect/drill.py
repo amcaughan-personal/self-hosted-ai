@@ -13,7 +13,6 @@ only ever read: nothing a model wrote is executed.
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -23,13 +22,14 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
 from connect.agents import launch_task
-from connect.catalog import Connection, dollars, makes
+from connect.catalog import Connection, makes
+from connect.meter import metered
 from connect.where import places, resolve
 
 
@@ -40,7 +40,7 @@ class Result:
     task: str
     seconds: float
     problem: str = ""  # empty when it passed
-    cost: float | None = None  # dollars, if it charges by the token and the agent says how many it used
+    cost: float = 0  # dollars, if it charges by the token
 
 
 def find_tasks(directory: Path, names: list[str]) -> list[Path]:
@@ -76,8 +76,18 @@ def connections(
 
 def drill(agent: str, tasks: list[Path], ready: list[Connection], timeout: int) -> Iterator[list[Result]]:
     """Each connection's results. Connections run side by side, and the tasks on each in turn."""
+
+    def all_on(connection: Connection) -> list[Result]:
+        results = []
+        with metered(connection) as (use, meter):
+            for task in tasks:
+                before = meter.spent if meter else 0
+                result = run(agent, task, use, timeout)
+                results.append(replace(result, cost=meter.spent - before) if meter else result)
+        return results
+
     with ThreadPoolExecutor() as pool:
-        yield from pool.map(lambda c: [run(agent, task, c, timeout) for task in tasks], ready)
+        yield from pool.map(all_on, ready)
 
 
 def run(agent: str, task: Path, connection: Connection, timeout: int) -> Result:
@@ -88,7 +98,7 @@ def run(agent: str, task: Path, connection: Connection, timeout: int) -> Result:
         if (task / "files").is_dir():
             shutil.copytree(task / "files", workspace, dirs_exist_ok=True)
         command, env = launch_task(agent, task.resolve(), spec["prompt"], workspace, own_data, connection)
-        start, cost = time.monotonic(), None
+        start = time.monotonic()
         try:
             done = subprocess.run(
                 command,
@@ -99,18 +109,13 @@ def run(agent: str, task: Path, connection: Connection, timeout: int) -> Result:
                 text=True,
                 timeout=timeout,
             )
-            used = re.search(r"^--- tokens: (\d+) in, (\d+) out", done.stdout, re.MULTILINE)
-            if used and connection.price:
-                cost = dollars(connection.price, int(used[1]), int(used[2]))
             problem = check(workspace, spec.get("expect", {}))
             if done.returncode and problem:
                 last_line = (done.stderr.strip() or done.stdout.strip()).splitlines()[-1:]
                 problem = f"{agent} failed: {' '.join(last_line)[:200]}"
         except subprocess.TimeoutExpired:
             problem = f"stopped after {timeout}s"
-        return Result(
-            connection.model, connection.backend, task.name, time.monotonic() - start, problem, cost
-        )
+        return Result(connection.model, connection.backend, task.name, time.monotonic() - start, problem)
 
 
 def check(workspace: Path, expect: dict[str, Any]) -> str:

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -17,6 +18,7 @@ from connect.actions import NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, full_name, load_catalog, makes, served, short_name
 from connect.drill import connections, drill, find_tasks
+from connect.meter import metered
 from connect.place import ask
 from connect.serving import serving
 from connect.session import Session
@@ -48,6 +50,8 @@ Options:
                    this kind of thing)
   --on <backend>   where to run it (default: the first backend listed for the model). If that's ec2
                    or local and it isn't running there, this offers to start it
+  --max-cost <$>   the most this session may cost, for a model that charges by the token (default: its
+                   own `limit`, or $5). At that, it's stopped
 
 Agents:
   opencode         a coding agent for the folder you're in; it can edit files and run commands
@@ -143,6 +147,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="ai", usage=argparse.SUPPRESS, allow_abbrev=False, add_help=False)
     parser.add_argument("--model")
     parser.add_argument("--on")
+    parser.add_argument("--max-cost", type=float)
     args, command = parser.parse_known_args()
     args.model = args.model and full_name(catalog, args.model)
 
@@ -185,14 +190,36 @@ def main() -> None:
     try:
         connection = resolve(catalog, args.model, args.on)
         _start_if_needed(catalog, connection, command)
-        command, env = launch(command, connection)
     except (ValueError, RuntimeError) as error:
         sys.exit(f"ai: {error}")
     if shutil.which(command[0]):
         print(
             f"ai: {args.model} on {connection.backend} ({connection.base_url})", file=sys.stderr, flush=True
         )
-    _run(command, env)
+    if connection.price:
+        sys.exit(_run_metered(command, connection, args.max_cost))
+    _run(*launch(command, connection))
+
+
+def _run_metered(command: list[str], connection: Connection, limit: float | None) -> int:
+    """Run an agent, and say what it cost. It's stopped if that reaches the limit."""
+    # Ctrl-C is for the agent. (A handler, unlike SIG_IGN, isn't passed on to it.)
+    signal.signal(signal.SIGINT, lambda *_: None)
+    for stop in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(stop, lambda *_: sys.exit(1))
+    with metered(connection, limit) as (use, meter):
+        command, env = launch(command, use)
+        try:
+            agent = subprocess.Popen(command, env=os.environ | env)
+        except FileNotFoundError:
+            sys.exit(f"ai: {command[0]} isn't installed (`ai help` says how to use ai)")
+        try:
+            return agent.wait()
+        finally:
+            agent.terminate()
+            print(f"ai: this session cost about ${meter.spent:.2f}", file=sys.stderr)
+            if meter.is_over:
+                print(f"ai: {meter.refusal}", file=sys.stderr)
 
 
 def _start_if_needed(catalog: dict[str, Any], connection: Connection, command: list[str]) -> None:
@@ -458,8 +485,8 @@ def _drill(catalog: dict[str, Any], model: str | None, backend: str | None, argu
         failed += len(results) - passed
         first = results[0]
         seconds = sum(r.seconds for r in results)
-        costs = [r.cost for r in results if r.cost is not None]
-        cost = f"  at most ${sum(costs):.4f}" if costs else ""
+        spent = sum(r.cost for r in results)
+        cost = f"  about ${spent:.4f}" if spent else ""
         print(
             f"{first.model:18} {first.backend:10} {passed}/{len(results)} passed  {seconds:5.0f}s{cost}",
             flush=True,
