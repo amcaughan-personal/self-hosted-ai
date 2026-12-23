@@ -21,6 +21,7 @@ CATALOG = {
         "usual": SERVE | {"makes": "images"},
         "editor": SERVE | {"makes": "images", "does": ["change"]},
         "other": SERVE | {"makes": "images", "does": ["new", "redraw"]},
+        "hearer": {"makes": "transcripts", "serve": {"server": "container"}},
         "talker": {"ids": {"local": "talker:small", "hosted": "t"}},
     },
 }
@@ -96,7 +97,7 @@ def test_a_place_does_all_that_the_others_do(name):
 def test_a_new_place_needs_only_to_be_listed(here, monkeypatch):
     """Such as a cluster: nothing else has to know about it."""
     cluster = SimpleNamespace(
-        fits=lambda needs: needs["gpu_memory"] > 40,
+        fits=lambda needs: needs.get("gpu_memory", 0) > 40,
         price=lambda _: "$3.00 an hour",
         running=lambda: ["usual"],
         so_far=lambda: "1 h, about $3.00",
@@ -109,6 +110,17 @@ def test_a_new_place_needs_only_to_be_listed(here, monkeypatch):
     assert list(where.running(catalog)) == [("usual", "cluster")]
     assert "usual  ec2 ($1.86 an hour), cluster ($3.00 an hour)" in cli._models(catalog)
     assert menu._where(catalog, "usual", "cluster") == "cluster, $3.00 an hour"
+
+
+def test_a_model_that_needs_no_gpu_is_never_rented_for(here):
+    assert where.places(CATALOG, "hearer") == {"local": "hearer"}
+    with pytest.raises(ValueError, match="hearer can't run on ec2"):
+        where.resolve(CATALOG, "hearer", "ec2")
+
+
+def test_a_big_enough_gpu_here_comes_before_a_rented_one(here, monkeypatch):
+    monkeypatch.setattr(where.local, "own_gpu", lambda: 48)
+    assert where.resolve(CATALOG, "usual").backend == "local"
 
 
 def test_a_model_too_big_for_a_place_isnt_offered_there(here):

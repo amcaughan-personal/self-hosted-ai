@@ -20,6 +20,7 @@ def ask(
     body: dict[str, Any] | None = None,
     form: bool = False,
     method: str | None = None,
+    timeout: int = 600,  # seconds
 ) -> bytes:
     """Send a body as JSON or as a form, which can hold files, or just get what's there."""
     headers, data = {"Authorization": f"Bearer {connection.api_key}"}, None
@@ -29,7 +30,7 @@ def ask(
         headers["Content-Type"], data = "application/json", json.dumps(body).encode()
     request = urllib.request.Request(f"{connection.base_url}{path}", data, headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=600) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read()
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"{connection.backend} refused: {error.read().decode()[:500]}") from None

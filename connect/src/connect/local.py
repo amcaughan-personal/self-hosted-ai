@@ -1,7 +1,7 @@
 """`ai local`: the `local` backend, a model server on this computer.
 
-It's vLLM (servers/vllm.sh) if this computer has an NVIDIA GPU with enough memory for the model, and
-otherwise Ollama (servers/ollama.sh). Both answer at the same address, one at a time."""
+It's the server that the model's file names (servers/<name>.sh) if this computer has the GPU that it
+needs, and otherwise Ollama (servers/ollama.sh). All answer at the same address, one at a time."""
 
 import argparse
 import os
@@ -29,7 +29,8 @@ Example:
   ai local up gpt-oss-20b -- opencode
 
 With an NVIDIA GPU that's big enough, it runs the model as it is. Otherwise, it uses a compressed
-copy that needs no GPU, if its model.toml names one: slower, and only for small models. Needs Docker.
+copy that needs no GPU, if its model.toml names one: slower, and only for small models. Some never
+need a GPU. One model runs at a time. Needs Docker.
 """
 
 
@@ -80,7 +81,7 @@ def offer(catalog: dict[str, Any], model: str, command: list[str]) -> int:
 
 
 def fits(needs: dict[str, Any]) -> bool:
-    return own_gpu() >= int(needs["gpu_memory"])
+    return own_gpu() >= int(needs.get("gpu_memory", 0))
 
 
 def price(_: dict[str, Any]) -> str:
@@ -113,7 +114,7 @@ def _up(catalog: dict[str, Any], model: str) -> None:
     serve = entry.get("serve")
     small = entry.get("ids", {}).get("local")
     if serve and fits(serve):
-        command = [SERVERS / "vllm.sh", "up", model]
+        command = [SERVERS / f"{serve.get('server', 'vllm')}.sh", "up", model]
     elif small:
         command = [SERVERS / "ollama.sh", "up", small]
     elif serve:
@@ -134,5 +135,5 @@ def _has() -> str:
 
 
 def _down() -> None:
-    for server in ("ollama.sh", "vllm.sh"):
+    for server in ("ollama.sh", "vllm.sh", "container.sh"):
         subprocess.run([SERVERS / server, "down"], capture_output=True)

@@ -19,6 +19,7 @@ from connect.catalog import Connection, load_catalog, makes, served
 from connect.drill import connections, drill, find_tasks
 from connect.serving import saved, serving
 from connect.session import Session
+from connect.transcribe import transcribe
 from connect.where import PLACES, places, price, resolve, running
 
 REPO = Path(__file__).parents[3]
@@ -33,6 +34,7 @@ Usage:
   ai image <what>  make a picture
   ai speech <text> read something aloud
   ai video <what>  make a short video
+  ai transcribe <recording>  write down what's said in it
   ai ec2           run one of our own models on a rented GPU machine: `ai ec2 help`
   ai local         run a model on this computer: `ai local help`
   ai drill         run the same checked tasks on every model and backend, and compare
@@ -80,6 +82,12 @@ Video:
     --seconds <n>         default: the model's own
     --plan <prompt>       for a model with a `writer`: use this, not one it writes
     --out, --set, --count, --seed    as for images
+
+Transcripts:
+  ai transcribe meeting.mp3 [--model <name>] [--on <backend>]
+    Prints what's said in a recording or a video: add `> meeting.txt` to save it
+    --subtitles            with when each part was said, as an .srt file has it
+    --language <code>      such as en or de. Without it, the model works it out
 
 The drill:
   ai drill [task...] [--model <name>] [--on <backend>]    default: every task, everywhere
@@ -144,7 +152,7 @@ def main() -> None:
         return
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
-    if make := (MAKERS | {"session": _session}).get(command[0]):
+    if make := (MAKERS | {"session": _session, "transcribe": _transcribe}).get(command[0]):
         try:
             make(catalog, args.model, args.on, command[1:], output)
             return
@@ -159,7 +167,7 @@ def main() -> None:
         sys.exit(f"ai: which model? Add --model <name>:\n{_models(catalog)}")
 
     if (made := makes(catalog, args.model)) != "text":
-        command = "image" if made == "images" else made
+        command = {"images": "image", "transcripts": "transcribe"}.get(made, made)
         sys.exit(f'ai: {args.model} makes {made}: ai {command} "..." --model {args.model}')
     try:
         connection = resolve(catalog, args.model, args.on)
@@ -267,6 +275,26 @@ def _video(
     return _show(
         video.make(connection, args.prompt, folder, args.start, args.count, args.seed, args.plan), folder
     )
+
+
+def _transcribe(
+    catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], _: Path
+) -> None:
+    parser = argparse.ArgumentParser(
+        prog="ai transcribe", usage="ai transcribe <recording> [options] (see `ai help`)"
+    )
+    parser.add_argument("recording", type=Path)
+    parser.add_argument("--subtitles", action="store_true")
+    parser.add_argument("--language")
+    args = parser.parse_args(arguments)
+    model, backend, action = choose(catalog, "transcripts", model, backend, args.recording)
+    connection = _maker(catalog, action, model, backend, ["transcribe", *arguments], [])
+    print(f"Listening with {connection.model} on {connection.backend}...", file=sys.stderr)
+    print(
+        "  Without a GPU, that's about half as long as the recording, and at least 20 seconds",
+        file=sys.stderr,
+    )
+    print(transcribe(connection, args.recording, args.language, args.subtitles))
 
 
 def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, start: Path | None) -> str:
@@ -413,9 +441,12 @@ def _models(catalog: dict[str, Any]) -> str:
         costs = {place: price(catalog, name, place) for place in places(catalog, name)}
         found = [f"{place} ({cost})" if cost else place for place, cost in costs.items()]
         line = f"  {name:{width}} {', '.join(found)}"
-        made = {"images": "  makes pictures", "speech": "  speaks", "video": "  makes videos"}.get(
-            makes(catalog, name), ""
-        )
+        made = {
+            "images": "  makes pictures",
+            "speech": "  speaks",
+            "video": "  makes videos",
+            "transcripts": "  writes down speech",
+        }.get(makes(catalog, name), "")
         about = f": {model['about']}" if "about" in model else ""
         lines.append((line + (made + about if made else about.replace(": ", "  ", 1))).rstrip())
     return "\n".join(lines)

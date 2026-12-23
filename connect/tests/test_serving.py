@@ -17,11 +17,12 @@ OWN = [name for name, model in CATALOG["models"].items() if "serve" in model]
 
 
 @pytest.mark.parametrize("name", OWN)
-def test_every_gpu_model_says_how_to_run_it(name):
+def test_every_model_of_our_own_says_how_to_run_it(name):
     model = CATALOG["models"][name]
     assert re.fullmatch(r"[^@]+/[^@]+@[0-9a-f]{40}", model["source"])
     dockerfile = (REPO / "models" / name / "Dockerfile").read_text()
-    assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}$", dockerfile, re.MULTILINE)
+    assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}( AS build)?$", dockerfile, re.MULTILINE)
+    assert (REPO / "servers" / f"{model['serve'].get('server', 'vllm')}.sh").exists()
     assert len(serving(CATALOG, name)) < 6000  # AWS takes 16 KB for everything a machine starts with
 
 

@@ -23,6 +23,7 @@ CATALOG = {
         "both": SERVE | {"ids": {"local": "both:small"}},
         "big": SERVE,
         "elsewhere": {"ids": {"bedrock": "x"}},
+        "listener": {"makes": "transcripts", "source": "a/b@c1", "serve": {"server": "container"}},
     },
 }
 
@@ -33,7 +34,7 @@ def up(tmp_path):
         (tmp_path / name).write_text(content)
         (tmp_path / name).chmod(0o755)
     write(tmp_path, CATALOG)
-    for name in ("both", "big"):
+    for name in ("both", "big", "listener"):
         (tmp_path / "models" / name / "Dockerfile").touch()
 
     def run(model, gpu=""):
@@ -67,6 +68,12 @@ def test_otherwise_its_a_compressed_copy_if_there_is_one(up):
         result, [started] = up("both", gpu)
         assert "ollama" in started and "127.0.0.1:4321:11434" in started
         assert "ai opencode --model both --on local" in result.stdout
+
+
+def test_a_model_that_needs_no_gpu_runs_its_own_container(up):
+    result, [started] = up("listener")
+    assert started.endswith("-p 127.0.0.1:4321:8000 self-hosted-ai-container:listener")
+    assert "ai transcribe recording.mp3 --model listener --on local" in result.stdout
 
 
 def test_a_model_this_computer_cant_run_is_refused(up):

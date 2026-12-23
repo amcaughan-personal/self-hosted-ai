@@ -40,6 +40,7 @@ def example(catalog: dict[str, Any], model: str, backend: str) -> str:
         "images": 'ai image "a red fox"',
         "speech": 'ai speech "Hello there."',
         "video": 'ai video "a red fox running"',
+        "transcripts": "ai transcribe recording.mp3",
     }
     command = commands.get(makes(catalog, model), "ai opencode")
     return f"{command} --model {model} --on {backend}"

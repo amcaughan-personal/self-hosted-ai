@@ -9,7 +9,7 @@ from connect import ec2, local
 from connect.catalog import Connection, api_key, served
 from connect.place import Place
 
-PLACES: dict[str, Place] = {"ec2": ec2, "local": local}  # by the name of the backend that each one starts
+PLACES: dict[str, Place] = {"local": local, "ec2": ec2}  # by the name of the backend each starts. Free first
 
 
 def places(catalog: dict[str, Any], model: str) -> dict[str, str]:
@@ -30,7 +30,9 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
         raise ValueError(f"no model {model!r} (have: {', '.join(models)})")
     found = places(catalog, model)
     if backend in PLACES and backend not in found and "serve" in models[model]:
-        needs = models[model]["serve"]["gpu_memory"]
+        needs = models[model]["serve"].get("gpu_memory")
+        if not needs:
+            raise ValueError(f"{model} can't run on {backend}")
         raise ValueError(f"{model} needs a GPU with {needs} GB, which {backend} doesn't have")
     if not found:
         raise ValueError(f"nothing here can run {model}")

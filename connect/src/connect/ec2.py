@@ -367,7 +367,7 @@ def _dollars(machine_type: str, hours: float) -> str:
 
 
 def fits(needs: dict[str, Any]) -> bool:
-    return _smallest(needs) is not None
+    return needs.get("server", "vllm") == "vllm" and _smallest(needs) is not None
 
 
 def price(needs: dict[str, Any]) -> str:
