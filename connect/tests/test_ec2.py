@@ -196,7 +196,7 @@ def test_stopping_it_closes_the_tunnel_but_leaves_the_machine(ec2, server, tmp_p
         said += line
         if "Ctrl-C disconnects" in line:
             break
-    assert "ai opencode --model qwen3.8-27b --on ec2" in said
+    assert "ai opencode --model qwen3.8 --on ec2" in said
     assert "http://localhost:" in said and "tunnel from this computer to i-0abc" in said
     while not (sessions := tunnels(tmp_path)):
         time.sleep(0.05)

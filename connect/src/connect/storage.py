@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 from connect import saver
+from connect.catalog import full_name
 from connect.ec2 import SERVERS, account, aws, find_saver
 from connect.rented import RentError
 from connect.serving import serving
@@ -138,7 +139,7 @@ def save(catalog: dict[str, Any], arguments: list[str]) -> int:
         if args.frozen and not storage.at_amazon:
             raise ValueError(f"only a storage at Amazon can freeze copies, and {storage.name} isn't")
         jobs = []
-        for name in dict.fromkeys(args.models):
+        for name in dict.fromkeys(full_name(catalog, model) for model in args.models):
             found = [_job(catalog, name, part) for part in [args.only] if part] or [
                 _job(catalog, name, part) for part in ("model", "server")
             ]

@@ -1,4 +1,5 @@
 # Writes down what's said in a recording: ai transcribe. OpenAI's Whisper, run by whisper.cpp.
+alias = "whisper"
 about = "99 languages, on any computer"
 makes = "transcripts"
 default = true

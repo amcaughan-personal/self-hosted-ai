@@ -4,7 +4,7 @@ import subprocess
 import sys
 from typing import Any, Protocol
 
-from connect.catalog import makes
+from connect.catalog import makes, short_name
 
 
 class Place(Protocol):
@@ -44,7 +44,7 @@ def example(catalog: dict[str, Any], model: str, backend: str) -> str:
         "transcripts": "ai transcribe recording.mp3",
     }
     command = commands.get(makes(catalog, model), "ai opencode")
-    return f"{command} --model {model} --on {backend}"
+    return f"{command} --model {short_name(catalog, model)} --on {backend}"
 
 
 def run_agent(command: list[str], model: str, backend: str) -> int:

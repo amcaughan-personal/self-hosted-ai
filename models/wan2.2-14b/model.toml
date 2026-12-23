@@ -1,4 +1,5 @@
 # Makes videos, without sound: ai video. Slow: a clip can take most of an hour.
+alias = "wan-big"
 about = "the best looking; about 47 minutes each"
 makes = "video"
 source = "Wan-AI/Wan2.2-T2V-A14B-Diffusers@5be7df9619b54f4e2667b2755bc6a756675b5cd7"

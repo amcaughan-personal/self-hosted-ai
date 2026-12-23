@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from connect.catalog import served
+from connect.catalog import full_name, served
 from connect.place import ask, example, run_agent
 
 SERVERS = Path(__file__).parents[3] / "servers"
@@ -46,6 +46,8 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
     commands.add_parser("status")
     commands.add_parser("down")
     args = parser.parse_args(arguments)
+    if args.command == "up":
+        args.model = full_name(catalog, args.model)
     if agent and args.command != "up":
         parser.error(f"{args.command} doesn't take an agent")
 
