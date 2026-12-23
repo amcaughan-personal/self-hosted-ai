@@ -31,6 +31,7 @@ SAVER = "self-hosted-ai-model-saver"  # the Name tag and role of the machine tha
 class Ec2(Rented):
     name = "ec2"
     what = "an AWS machine"
+    company = "AWS"
     sizes = [
         Size("g6.xlarge", 24, 16, 80),
         Size("g6e.xlarge", 48, 32, 186),

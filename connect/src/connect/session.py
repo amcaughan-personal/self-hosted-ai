@@ -10,7 +10,8 @@ from typing import Any
 
 from connect.actions import ACTIONS, can
 from connect.catalog import makes
-from connect.menu import KINDS, begin_with, pick, which_model
+from connect.menu import KINDS, begin_with, which_model
+from connect.picker import pick
 from connect.where import PLACES, price, so_far
 
 Make = Callable[[list[str]], list[Path]]  # `ai image`, `ai speech` and so on, given its arguments
@@ -143,7 +144,7 @@ class Session:
         command += ["--from", str(start), "--how", self.how] if start else []
         cost = price(self.catalog, model, place)
         if self.place == place and cost:  # a rented place runs one model at a time
-            title = f"{model} needs its own machine ({cost}), ready in 10 to 20 minutes"
+            title = f"{model} needs its own machine ({cost}), ready in 5 to 20 minutes"
             if pick(title, ["Delete this machine and rent that one", f"Stay with {self.model}"]) != 0:
                 return
             if PLACES[place].main(self.catalog, ["down"]) == 0:

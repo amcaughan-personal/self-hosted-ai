@@ -72,9 +72,14 @@ def running(catalog: dict[str, Any], backend: str | None = None) -> Iterator[tup
 def price(catalog: dict[str, Any], model: str, backend: str) -> str:
     """What it costs to run a model there, or nothing if it's free or isn't known."""
     if by_token := catalog["models"][model].get("price", {}).get(backend):
-        return f"${by_token['input']:.2f} in, ${by_token['output']:.2f} out per million tokens"
+        return f"${by_token['input']:.2f} in, ${by_token['output']:.2f} out/mil"
     needs = catalog["models"][model].get("serve")
     return PLACES[backend].price(needs) if needs and backend in PLACES else ""
+
+
+def about(backend: str) -> tuple[str, str]:
+    """What to call a backend, and how soon a model is ready there."""
+    return PLACES[backend].about() if backend in PLACES else (backend, "ready now")
 
 
 def so_far(backend: str) -> str:
