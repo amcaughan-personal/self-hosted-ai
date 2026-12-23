@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from connect import __main__ as cli
-from connect import actions, menu, where
+from connect import actions, where
 from connect.place import Place
 
 SERVE = {"source": "a/b@c", "serve": {"gpu_memory": 48}}
@@ -99,6 +99,7 @@ def test_a_new_place_needs_only_to_be_listed(here, monkeypatch):
     cluster = SimpleNamespace(
         fits=lambda needs: needs.get("gpu_memory", 0) > 40,
         price=lambda _: "$3.00 an hour",
+        about=lambda: ("the cluster", "2 min"),
         running=lambda: ["usual"],
         so_far=lambda: "1 h, about $3.00",
     )
@@ -109,7 +110,7 @@ def test_a_new_place_needs_only_to_be_listed(here, monkeypatch):
     assert where.resolve(catalog, "usual", "cluster").base_url == "c"
     assert list(where.running(catalog)) == [("usual", "cluster")]
     assert "usual  ec2 ($1.86 an hour), cluster ($3.00 an hour)" in cli._models(catalog)
-    assert menu._where(catalog, "usual", "cluster") == "cluster, $3.00 an hour"
+    assert where.about("cluster") == ("the cluster", "2 min")
 
 
 def test_a_model_that_needs_no_gpu_is_never_rented_for(here):

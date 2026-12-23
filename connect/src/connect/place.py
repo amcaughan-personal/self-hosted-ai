@@ -24,6 +24,9 @@ class Place(Protocol):
     def price(self, needs: dict[str, Any]) -> str:
         """What that costs, such as "$1.86 an hour", or nothing if it's free."""
 
+    def about(self) -> tuple[str, str]:
+        """For the menu: what to call this place, and how soon a model is ready there, in a few words."""
+
     def running(self) -> list[str]:
         """The models it's running that may not be connected. Those that are answer at its address."""
 

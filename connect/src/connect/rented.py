@@ -83,6 +83,7 @@ class Rented(ABC):
 
     name: str  # its backend in config.toml, and its command
     what: str  # what it rents, such as "an AWS machine"
+    company: str  # such as "AWS"
     sizes: list[Size]  # cheapest first
 
     # --- What each has to do. A problem is a RentError
@@ -187,7 +188,7 @@ class Rented(ABC):
         size = self._size_for(model, catalog["models"][model]["serve"])
         if not ask(
             f"{model} isn't running. Rent a machine for it? It's {self._dollars(size.type, 1)} an hour, and"
-            f" ready in 10 to 20 minutes.\nIt's deleted after 30 minutes without use, or {HOURS} hours at"
+            f" ready in 5 to 20 minutes.\nIt's deleted after 30 minutes without use, or {HOURS} hours at"
             " most."
         ):
             return 1
@@ -199,6 +200,9 @@ class Rented(ABC):
     def price(self, needs: dict[str, Any]) -> str:
         size = self._smallest(needs)
         return f"{self._dollars(size.type, 1)} an hour" if size else ""
+
+    def about(self) -> tuple[str, str]:
+        return f"rented ({self.company})", "5-20 min"
 
     def running(self) -> list[str]:
         """The model on the rented machine, if there is one and the provider says so."""
@@ -359,7 +363,7 @@ class Rented(ABC):
             print(f"{machine.id} has no deadline, so it gets one: {HOURS} hours from now.")
             self._set_deadline(machine, time.time() + HOURS * 3600)
         address = self._address(catalog)
-        print(f"Connecting to {machine.model}. A new machine takes 10 to 20 minutes to load it.", flush=True)
+        print(f"Connecting to {machine.model}. A new machine takes 5 to 20 minutes to load it.", flush=True)
         began = time.time()
         connection = self.connect(machine, urlsplit(address).port or 80)
         try:

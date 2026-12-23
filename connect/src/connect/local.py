@@ -90,6 +90,10 @@ def price(_: dict[str, Any]) -> str:
     return ""
 
 
+def about() -> tuple[str, str]:
+    return "this computer", "free" if own_gpu() else "free, slow"
+
+
 def running() -> list[str]:
     return []  # whatever is, answers at its address
 

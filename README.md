@@ -51,7 +51,7 @@ once, and the AWS account needs what's in `infra/`. Then, from your project's fo
 ai ec2 up qwen3.8-27b -- opencode
 ```
 
-Wait 10 to 20 minutes and OpenCode opens. **It costs money until the machine is deleted**, so when
+Wait 5 to 20 minutes and OpenCode opens. **It costs money until the machine is deleted**, so when
 you're done:
 
 ```bash
@@ -86,15 +86,17 @@ Esc goes back and `q` leaves. It asks only about what your models can do.
 
 ```
 Which model?
-  glm-5       bedrock, $1.00 in, $3.20 out per million tokens   big, and much cheaper than kimi
-> kimi        bedrock, $4.40 in, $22.00 out per million tokens  the most capable
-  gpt-oss     local                                             small and weak: for testing
-  qwen4       ec2, $2.24 an hour                                the best at code of those we run ourselves
+
+  glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now   big, and much cheaper than kimi
+> kimi        bedrock        $4.40 in, $22.00 out/mil  ready now   the most capable
+  gpt-oss     this computer                            free, slow  small and weak: for testing
+  qwen4       rented (AWS)   $2.24 an hour             5-20 min    the best at code of those we run ourselves
 ```
 
-The second column is where it runs. `bedrock` starts at once and charges by the token, up to a limit for each
-session. `local` is this computer, free but slow. `ec2` rents a machine by the hour: it asks first, and
-takes 5 to 20 minutes to be ready. OpenCode then opens in this folder.
+Each row is a model in one place, so one that runs in two has two rows. Then comes what it costs, and how soon
+it's ready. `/mil` is per million tokens, and a session of those stops at a limit. A rented machine is paid for
+by the hour, and it asks before renting one. In a narrow window, what doesn't fit is shown under the list for the
+row you're on. OpenCode then opens in this folder.
 
 **To make a picture**, choose *Picture*, then *Make a new one*, then `z-image`, and say what you want:
 
@@ -300,7 +302,7 @@ ai ec2 up qwen3.8-27b -- opencode
 | `qwen-image-edit` (changes pictures) | `g6e.2xlarge`, 48 GB GPU, 64 GB memory | $2.24 an hour |
 | `z-image-turbo` (pictures) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 
-It takes 10 to 20 minutes to be ready. Closing OpenCode leaves the machine running:
+It takes 5 to 20 minutes to be ready. Closing OpenCode leaves the machine running:
 
 ```bash
 ai ec2 connect -- opencode     # carry on

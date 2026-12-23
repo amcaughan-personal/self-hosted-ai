@@ -56,7 +56,7 @@ class Terminal:
 
     def choose(self, title, row=0):
         self.see(title)
-        self.see("leave)")
+        self.see("to leave")
         self.keys(*[DOWN] * row, ENTER)
 
     def type(self, text):

@@ -86,8 +86,8 @@ def test_the_menu_shows_only_what_the_models_can_do():
     assert "Redraw one in another style" in shown
     assert "Change only what I ask" not in shown  # no model here does
     assert "Speech" not in shown
-    assert "painter   home  quick" in shown
-    assert "sketcher  home  rough" in shown
+    assert "painter   home  ready now  quick" in shown
+    assert "sketcher  home  ready now  rough" in shown
     assert """ai image 'it'"'"'s a fox' --model painter --on home""" in shown
 
 
@@ -128,7 +128,7 @@ def test_whats_running_is_offered_first():
     assert "Carry on with sketcher, running on home" in shown
     assert chosen == str(["session", "image", "x", "--model", "sketcher", *HOME])
     chosen, shown = press(UP, UP, *VIDEO[1:], ENTER, ENTER, "x\r", active=[("sketcher", "home")])
-    assert "home, running  rough" in shown
+    assert "home  running now  rough" in shown
     assert chosen == str(["session", "image", "x", "--model", "sketcher", *HOME])
 
 
