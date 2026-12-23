@@ -66,6 +66,15 @@ ai local up gpt-oss-20b -- opencode     # ai local down stops it
 
 This needs Docker. Without a big NVIDIA GPU it's slow, and only small models fit.
 
+### Choose from a menu
+
+```bash
+ai menu
+```
+
+Pick what to make and a model with the arrow keys. It offers to rent a machine if the model needs one,
+and shows the command it ran, to use directly next time.
+
 ### Make pictures
 
 Start the machine once, and leave this open:

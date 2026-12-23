@@ -13,7 +13,7 @@ from typing import Any, NoReturn
 
 import yaml
 
-from connect import ec2, image, local, speech, video
+from connect import ec2, image, local, menu, speech, video
 from connect.agents import launch
 from connect.catalog import Connection, load_catalog, makes, places, resolve, served
 from connect.drill import connections, drill, find_tasks
@@ -27,6 +27,7 @@ ai: start any AI agent on any model, wherever the model runs.
 
 Usage:
   ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
+  ai menu          choose what to make, and the model, from lists
   ai models        list the models, and the backends each is on
   ai image <what>  make a picture
   ai speech <text> read something aloud
@@ -109,6 +110,11 @@ def main() -> None:
         path, own = Path(os.environ["MODELS_FILE"]), None
     catalog = load_catalog(path, own)
     output = Path(catalog.get("output", "~/ai-output")).expanduser()
+    if sys.argv[1:] in (["menu"], ["--menu"]):
+        try:
+            sys.argv[1:] = menu.choose(catalog) or sys.exit()
+        except ValueError as error:
+            sys.exit(f"ai: {error}")
     if sys.argv[1:2] in (["ec2"], ["local"]):  # before anything reads its arguments: some are an agent's
         sys.exit(PLACES[sys.argv[1]].main(catalog, sys.argv[2:]))
 
