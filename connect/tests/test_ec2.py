@@ -20,7 +20,7 @@ REPO = Path(__file__).parents[2]
 MODELS_SH = REPO / "servers" / "models.sh"
 AI = shutil.which("ai")
 
-# Keeps the machine and its timer as files, and logs each call. FAIL names an action that fails.
+# Keeps the machine as a file, each timer in timers/, and logs each call. FAIL names an action that fails.
 FAKE_AWS = """#!/usr/bin/env bash
 echo "$1 $2" >>"$STATE/calls"
 arg() { while [ $# -gt 1 ]; do [ "$1" = "$name" ] && echo "$2"; shift; done; }
@@ -29,18 +29,20 @@ case "$2" in
   describe-instances) # it was started half an hour ago
     # missed: AWS leaves it out of the list once, after the tunnel has closed
     if [ -f "$STATE/missed" ] && grep -q start-session "$STATE/calls"; then rm "$STATE/missed"; exit 0; fi
-    if [ -f "$STATE/machine" ]; then echo "$(cat "$STATE/machine") $(date -Iseconds -d '-30 min')"; fi ;;
+    if [ -f "$STATE/machine" ]; then sed "s/$/ $(date -Iseconds -d '-30 min')/" "$STATE/machine"; fi ;;
   describe-subnets) printf 'subnet-a\\tsubnet-b\\n' ;;
   run-instances) name=--user-data arg "$@" >"$STATE/user-data"; name=--instance-type arg "$@" >"$STATE/type"
     echo "i-0abc g6e.xlarge qwen3.8-27b" >"$STATE/machine"; echo i-0abc ;;
-  terminate-instances) rm "$STATE/machine" ;;
+  terminate-instances) name=--instance-ids; sed -i "/^$(arg "$@") /d" "$STATE/machine"
+    [ -s "$STATE/machine" ] || rm "$STATE/machine" ;;
   get-caller-identity) echo 123456789012 ;;
-  list-schedules) [ ! -f "$STATE/timer" ] || echo self-hosted-ai-gpu-stop ;;
-  get-schedule) cat "$STATE/timer" ;;
+  list-schedules) name=--name-prefix; ls "$STATE/timers" 2>/dev/null | grep "^$(arg "$@")" || true ;;
+  get-schedule) name=--name; cat "$STATE/timers/$(arg "$@")" ;;
   create-schedule | update-schedule)
     name=--target arg "$@" >"$STATE/target"
-    printf '%s\\t%s\\n' "$(name=--schedule-expression arg "$@")" "$(cat "$STATE/target")" >"$STATE/timer" ;;
-  delete-schedule) rm "$STATE/timer" ;;
+    mkdir -p "$STATE/timers"
+    name=--schedule-expression arg "$@" >"$STATE/timers/$(name=--name arg "$@")" ;;
+  delete-schedule) name=--name; rm "$STATE/timers/$(arg "$@")" ;;
   get-console-output) cat "$STATE/console" 2>/dev/null || true ;;
   start-session)
     if [ -f "$STATE/console" ]; then echo "Waiting for connections"; exec /bin/sleep 60; fi
@@ -98,8 +100,8 @@ def calls(tmp_path):
     return (tmp_path / "calls").read_text() if (tmp_path / "calls").exists() else ""
 
 
-def hours_left(tmp_path):
-    expression = (tmp_path / "timer").read_text().split("\t")[0]
+def hours_left(tmp_path, timer="self-hosted-ai-gpu-stop-i-0abc"):
+    expression = (tmp_path / "timers" / timer).read_text().strip()
     deadline = datetime.strptime(expression, "at(%Y-%m-%dT%H:%M:%S)").replace(tzinfo=UTC)
     return (deadline.timestamp() - time.time()) / 3600
 
@@ -156,7 +158,7 @@ def test_an_earlier_machines_timer_doesnt_count(ec2, tmp_path):
     (tmp_path / "machine").write_text("i-0def g6.xlarge gpt-oss-20b\n")
     assert "WITHOUT a deadline" in ec2("status").stderr
     ec2("extend", "1")
-    assert hours_left(tmp_path) == pytest.approx(1, abs=0.05)
+    assert hours_left(tmp_path, "self-hosted-ai-gpu-stop-i-0def") == pytest.approx(1, abs=0.05)
     status = ec2("status").stdout
     assert "is running gpt-oss-20b until" in status
     assert "So far: 30 min, about $0.40, at $0.80 an hour" in status
@@ -357,7 +359,37 @@ def test_down_deletes_the_machine_and_its_timer(ec2, tmp_path):
     ec2("extend", "1")
     assert ec2("down").returncode == 0
     assert not (tmp_path / "machine").exists()
-    assert not (tmp_path / "timer").exists()
+    assert not list((tmp_path / "timers").iterdir())
+
+
+def test_two_machines_are_both_shown_and_deleted(ec2, tmp_path):
+    running(tmp_path)
+    ec2("extend", "9")
+    with (tmp_path / "machine").open("a") as machines:
+        machines.write("i-0def g6e.xlarge z-image-turbo\n")
+    status = ec2("status")
+    assert "i-0abc (g6.xlarge) is running gpt-oss-20b until" in status.stdout
+    assert "2 machines" in status.stdout
+    assert "i-0def is running WITHOUT a deadline" in status.stderr
+    down = ec2("down").stdout
+    assert "Deleted i-0abc" in down and "Deleted i-0def" in down
+    assert not (tmp_path / "machine").exists()
+
+
+def test_stopping_it_leaves_another_terminals_machine(ec2, tmp_path):
+    aws = (tmp_path / "aws").read_text()
+    slow = "echo 'i-0def g6.xlarge gpt-oss-20b' >>\"$STATE/machine\"; /bin/sleep 2; echo i-0def; exit; "
+    (tmp_path / "aws").write_text(aws.replace("  run-instances) ", f"  run-instances) {slow}"))
+    process = subprocess.Popen([AI, "ec2", "up", "qwen3.8-27b"], env=environment(tmp_path))
+    while not (tmp_path / "machine").exists():
+        time.sleep(0.05)
+    other = (tmp_path / "machine").read_text()
+    (tmp_path / "timers").mkdir()
+    (tmp_path / "timers/self-hosted-ai-gpu-stop-i-0abc").write_text("at(2030-01-01T00:00:00)\n")
+    (tmp_path / "machine").write_text(f"i-0abc g6.xlarge gpt-oss-20b\n{other}")
+    process.send_signal(signal.SIGTERM)
+    assert process.wait(timeout=10) != 0
+    assert (tmp_path / "machine").read_text() == "i-0abc g6.xlarge gpt-oss-20b\n"
 
 
 @pytest.mark.parametrize("hours", ["0", "13", "1.5", "-1", "two", ""])
@@ -372,7 +404,7 @@ def test_a_model_is_saved_by_a_machine_with_a_deadline(ec2, tmp_path):
     assert "run-instances" not in calls(tmp_path)
 
     assert ec2("save", "qwen4-35b", "deepseek-v4.1-flash", script=script).returncode == 0
-    assert hours_left(tmp_path) == pytest.approx(12, abs=0.05)
+    assert hours_left(tmp_path, "self-hosted-ai-model-saver-stop") == pytest.approx(12, abs=0.05)
     boot = (tmp_path / "user-data").read_text()
     place = "s3://self-hosted-ai-models-123456789012"
     assert re.search(rf"save_model.py Qwen/Qwen4-35B-A3B-FP8@\w{{40}} {place}/qwen4-35b\n", boot)

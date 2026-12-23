@@ -29,7 +29,7 @@ from connect.serving import serving
 SERVERS = Path(__file__).parents[3] / "servers"
 REGION = "us-east-2"
 NAME = "self-hosted-ai-gpu"  # the launch template, the machine's Name tag and its role
-TIMER = f"{NAME}-stop"  # and the role that the timer uses
+STOP = f"{NAME}-stop"  # the role that timers use, and how the name of each one begins
 MAX_HOURS = 12
 HOURS = 4  # unless asked for more or less
 
@@ -44,7 +44,7 @@ Usage:
   ai ec2 extend <n>       n more hours, up to {MAX_HOURS} from now
   ai ec2 status           is one running, and until when?
   ai ec2 shell            a terminal on the machine
-  ai ec2 down             delete it now
+  ai ec2 down             delete it now (all of them, if there are more)
 
 Examples:
   ai ec2 up qwen3.8-27b -- opencode
@@ -117,7 +117,8 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
             case "connect":
                 return _connect(catalog, _need_machine(), agent)
             case "extend":
-                _extend(_need_machine(), args.hours)
+                for machine in _need_machines():
+                    _extend(machine, args.hours)
             case "status":
                 _status(address)
             case "shell":
@@ -125,7 +126,7 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
                 command = ["aws", "ssm", "start-session", "--target", _need_machine().id]
                 os.execvpe("aws", command, _environment())
             case "down":
-                _delete(_need_machine())
+                _delete_all()
     except (Ec2Error, ValueError) as error:
         print(f"ai ec2: {error}", file=sys.stderr)
         return 1
@@ -152,8 +153,7 @@ def running() -> str | None:
 def so_far() -> str:
     """How long the rented machine has run, and its cost, or nothing if there isn't one."""
     with contextlib.suppress(Ec2Error):
-        if machine := _find_machine():
-            return str(machine.cost)
+        return " and ".join(machine.cost for machine in _find_machines())
     return ""
 
 
@@ -225,51 +225,66 @@ def _need_plugin() -> None:
 
 
 def _find_machine() -> Machine | None:
-    """None only if there isn't one: it's an error if AWS can't be asked."""
+    return next(iter(_find_machines()), None)
+
+
+def _find_machines() -> list[Machine]:
+    """There should be one at most, but two terminals can each rent one at the same moment. It's an
+    error if AWS can't be asked."""
     found = _aws(
         *("ec2", "describe-instances", "--output", "text", "--query"),
         "Reservations[].Instances[].[InstanceId, InstanceType, Tags[?Key==`Model`].Value | [0], LaunchTime]",
         *("--filters", f"Name=tag:Name,Values={NAME}"),
         "Name=instance-state-name,Values=pending,running,stopping,stopped",
     )
-    return Machine(*found.splitlines()[0].split()) if found else None
+    return [Machine(*line.split()) for line in found.splitlines()]
 
 
 def _need_machine() -> Machine:
-    if machine := _find_machine():
-        return machine
+    return _need_machines()[0]
+
+
+def _need_machines() -> list[Machine]:
+    if machines := _find_machines():
+        return machines
     raise Ec2Error("no GPU machine is running")
 
 
-# --- Its deadline
+# --- Its deadline: each machine has a timer of its own
+
+
+def _timer(machine: Machine) -> str:
+    return f"{STOP}-{machine.id}"
+
+
+def _has_timer(machine: Machine) -> bool:
+    query = ("--query", "Schedules[].Name", "--output", "text")
+    return bool(_aws("scheduler", "list-schedules", "--name-prefix", _timer(machine), *query))
 
 
 def _deadline(machine: Machine) -> float | None:
     """When the timer deletes this machine, in seconds since 1970."""
-    query = ("--query", "Schedules[].Name", "--output", "text")
-    if not _aws("scheduler", "list-schedules", "--name-prefix", TIMER, *query):
+    if not _has_timer(machine):
         return None
-    query = ("--query", "[ScheduleExpression, Target.Input]", "--output", "text")
-    timer = _aws("scheduler", "get-schedule", "--name", TIMER, *query)
-    if machine.id not in timer:
-        return None  # one left over from an earlier machine
+    query = ("--query", "ScheduleExpression", "--output", "text")
+    timer = _aws("scheduler", "get-schedule", "--name", _timer(machine), *query)
     at = re.match(r"at\((.*?)\)", timer)
     if not at:
-        raise Ec2Error(f"can't read the timer {TIMER}: {timer}")
+        raise Ec2Error(f"can't read the timer {_timer(machine)}: {timer}")
     return datetime.fromisoformat(at[1]).replace(tzinfo=UTC).timestamp()
 
 
 def _set_deadline(machine: Machine, deadline: float) -> None:
-    query = ("--query", "Schedules[].Name", "--output", "text")
-    exists = _aws("scheduler", "list-schedules", "--name-prefix", TIMER, *query)
+    exists = _has_timer(machine)
     account = _aws("sts", "get-caller-identity", "--query", "Account", "--output", "text")
     target = {
         "Arn": "arn:aws:scheduler:::aws-sdk:ec2:terminateInstances",
-        "RoleArn": f"arn:aws:iam::{account}:role/{TIMER}",
+        "RoleArn": f"arn:aws:iam::{account}:role/{STOP}",
         "Input": json.dumps({"InstanceIds": [machine.id]}),
     }
     _aws(
-        *("scheduler", "update-schedule" if exists else "create-schedule", "--name", TIMER),
+        *("scheduler", "update-schedule" if exists else "create-schedule"),
+        *("--name", _timer(machine)),
         *("--schedule-expression", f"at({datetime.fromtimestamp(deadline, UTC):%Y-%m-%dT%H:%M:%S})"),
         *("--flexible-time-window", "Mode=OFF", "--action-after-completion", "DELETE"),
         *("--target", json.dumps(target)),
@@ -296,10 +311,14 @@ def _extend(machine: Machine, hours: int) -> None:
 
 
 def _status(address: str) -> None:
-    machine = _find_machine()
-    if not machine:
+    machines = _find_machines()
+    if not machines:
         print("No GPU machine is running.")
-    elif deadline := _deadline(machine):
+    unprotected = []
+    for machine in machines:
+        if not (deadline := _deadline(machine)):
+            unprotected.append(machine.id)
+            continue
         until = f"until {_clock(deadline)}, or 30 minutes without use"
         print(f"{machine.id} ({machine.type}) is running {machine.model} {until}.")
         print(f"So far: {machine.cost}, at {_dollars(machine.type, 1)} an hour.")
@@ -307,8 +326,10 @@ def _status(address: str) -> None:
             print(f"Connected: {address}")
         else:
             print("Not connected from here, or still loading: ai ec2 connect")
-    else:
-        raise Ec2Error(f"{machine.id} is running WITHOUT a deadline: use extend or down")
+    if len(machines) > 1:
+        print(f"That's {len(machines)} machines, and you're paying for each: ai ec2 down deletes them all.")
+    if unprotected:
+        raise Ec2Error(f"{' and '.join(unprotected)} is running WITHOUT a deadline: use extend or down")
 
 
 # --- Starting and deleting it
@@ -402,13 +423,26 @@ def _delete_unprotected(machine: Machine | None, interrupted: bool) -> None:
         for attempt in range(4 if interrupted else 1):
             if attempt:
                 time.sleep(5)
-            if machine := machine or _find_machine():
+            # Not one that another terminal rented: that has its deadline.
+            found = [machine] if machine else [m for m in _find_machines() if not _has_timer(m)]
+            if found:
                 print("ai ec2: that didn't finish, so deleting the machine", file=sys.stderr)
-                _aws("ec2", "terminate-instances", "--instance-ids", machine.id)
+                _aws("ec2", "terminate-instances", "--instance-ids", *(m.id for m in found))
                 return
     except Ec2Error as error:
         which = machine.id if machine else "any machine that was started"
         print(f"ai ec2: COULDN'T DELETE {which}: check the AWS console. {error}", file=sys.stderr)
+
+
+def _delete_all() -> None:
+    problems = []
+    for machine in _need_machines():
+        try:
+            _delete(machine)
+        except Ec2Error as error:
+            problems.append(f"COULDN'T DELETE {machine.id}: {error}")
+    if problems:
+        raise Ec2Error("\n".join(problems))
 
 
 def _delete(machine: Machine) -> None:
@@ -416,7 +450,7 @@ def _delete(machine: Machine) -> None:
     print(f"Deleted {machine.id}. It ran {machine.model} for {machine.cost}.")
     # Its timer would only try to delete a machine that's gone, but there's no reason to keep it.
     with contextlib.suppress(Ec2Error):
-        _aws("scheduler", "delete-schedule", "--name", TIMER)
+        _aws("scheduler", "delete-schedule", "--name", _timer(machine))
 
 
 # --- Connecting to it
