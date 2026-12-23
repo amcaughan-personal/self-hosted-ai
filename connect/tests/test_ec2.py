@@ -27,6 +27,8 @@ arg() { while [ $# -gt 1 ]; do [ "$1" = "$name" ] && echo "$2"; shift; done; }
 if [ "$2" = "${FAIL:-}" ]; then echo "${ERROR:-AccessDenied}" >&2; exit 1; fi
 case "$2" in
   describe-instances) # it was started half an hour ago
+    # missed: AWS leaves it out of the list once, after the tunnel has closed
+    if [ -f "$STATE/missed" ] && grep -q start-session "$STATE/calls"; then rm "$STATE/missed"; exit 0; fi
     if [ -f "$STATE/machine" ]; then echo "$(cat "$STATE/machine") $(date -Iseconds -d '-30 min')"; fi ;;
   describe-subnets) printf 'subnet-a\\tsubnet-b\\n' ;;
   run-instances) name=--user-data arg "$@" >"$STATE/user-data"; name=--instance-type arg "$@" >"$STATE/type"
@@ -317,6 +319,15 @@ def test_a_tunnel_that_hangs_is_replaced(ec2, tmp_path):
     running(tmp_path)
     (tmp_path / "hang").touch()
     assert "has been deleted" in ec2("connect").stderr
+    assert calls(tmp_path).count("start-session") == 2
+
+
+def test_a_machine_that_aws_misses_once_isnt_taken_for_deleted(ec2, tmp_path):
+    running(tmp_path)
+    (tmp_path / "hang").touch()
+    (tmp_path / "missed").touch()
+    ec2("connect")
+    assert not (tmp_path / "missed").exists()
     assert calls(tmp_path).count("start-session") == 2
 
 
