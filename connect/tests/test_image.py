@@ -39,6 +39,8 @@ def test_pictures_are_saved_with_what_made_them(monkeypatch, tmp_path):
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     paths = make(resolve(CATALOG, "painter"), "A red fox, in snów!", tmp_path / "new", "512x512", 2, 7)
     assert [p.name for p in paths] == ["a-red-fox-in-sn-w-7.png", "a-red-fox-in-sn-w-8.png"]
+    again = make(resolve(CATALOG, "painter"), "A red fox, in snów!", tmp_path / "new", "9x9", 1, 7)
+    assert [p.name for p in again] == ["a-red-fox-in-sn-w-7-2.png"]  # nothing is overwritten
     assert asked[0] | {"seed": 7, "size": "512x512", "model": "painter-v1", "steps": 9} == asked[0]
 
     content, notes, at = paths[0].read_bytes(), {}, 8

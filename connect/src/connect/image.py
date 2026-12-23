@@ -43,7 +43,10 @@ def _make_one(connection: Connection, prompt: str, folder: Path, size: str, seed
         raise RuntimeError(f"nothing answers at {connection.base_url} yet ({error})") from None
 
     name = "-".join(re.findall(r"[a-z0-9]+", prompt.lower()))[:50].strip("-") or "image"
-    path = folder / f"{name}-{seed}.png"
+    path, copy = folder / f"{name}-{seed}.png", 1
+    while path.exists():  # another size, say, or a long prompt that starts the same
+        copy += 1
+        path = folder / f"{name}-{seed}-{copy}.png"
     path.write_bytes(_with_notes(png, {"prompt": prompt, "model": connection.model, "seed": str(seed)}))
     return path
 

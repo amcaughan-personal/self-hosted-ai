@@ -48,8 +48,8 @@ Images:
     --out <folder>        save it somewhere else
     --count <n>           make several
     --size <w>x<h>        default: 1024x1024
-    --seed <n>            the same seed, prompt and model make the same picture again. Each
-                          file's name ends with its seed
+    --seed <n>            the same seed, prompt and model make the same picture again. It's
+                          in each file's name, and nothing is overwritten
 
 The drill:
   ai drill [task...] [--model <name>] [--on <backend>]    default: every task, everywhere
