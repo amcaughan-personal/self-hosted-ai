@@ -184,6 +184,19 @@ models work this way (Kimi, GLM, DeepSeek, Qwen, MiniMax, gpt-oss, Mistral). Ama
 it isn't fully compatible with the protocol. Claude isn't listed because this AWS account can't use
 it on Bedrock yet.
 
+**A model for the rented GPU** also needs:
+
+1. Its source, at an exact version, in `servers/saved-models.txt`.
+2. A machine with enough GPU memory, in `servers/gpu.sh`.
+3. The options its makers give for vLLM, in `servers/vllm.sh`. Read their page rather than copying
+   another model's options. If it needs another server image, check what command that image starts.
+4. One real start: `servers/gpu.sh up <model>`, then `ai drill --model <model> --on gpu`, or
+   `ai image` if it makes pictures. The tests here can't tell whether a model starts.
+
+If you change the machine itself (`infra/terragrunt/modules/gpu-machine`), also ask AWS whether it
+would accept it, which is free: `aws ec2 run-instances --dry-run` with the launch template and a
+machine type. A Terraform plan doesn't check that.
+
 **An agent** needs nothing if it reads the three variables. Otherwise, add an adapter.
 
 ## Tasks and the runner
