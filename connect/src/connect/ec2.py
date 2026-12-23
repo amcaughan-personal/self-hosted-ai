@@ -30,6 +30,11 @@ SERVERS = Path(__file__).parents[3] / "servers"
 REGION = "us-east-2"
 NAME = "self-hosted-ai-gpu"  # the launch template, the machine's Name tag and its role
 STOP = f"{NAME}-stop"  # the role that timers use, and how the name of each one begins
+FIND_SAVER = (  # the machine that servers/models.sh rents
+    *("ec2", "describe-instances", "--query", "Reservations[].Instances[].InstanceId", "--output", "text"),
+    *("--filters", "Name=tag:Name,Values=self-hosted-ai-model-saver"),
+    "Name=instance-state-name,Values=pending,running,stopping,stopped",
+)
 MAX_HOURS = 12
 HOURS = 4  # unless asked for more or less
 
@@ -58,6 +63,10 @@ deleted at its deadline, or after 30 minutes without use, even if this computer 
 
 class Ec2Error(RuntimeError):
     pass
+
+
+class NothingRented(Ec2Error):
+    """AWS refused to start a machine, so there's nothing to delete."""
 
 
 class Size(NamedTuple):
@@ -159,10 +168,9 @@ def so_far() -> str:
 def _is_running(machine: Machine) -> bool:
     """False only if AWS says so."""
     try:
-        found = _find_machine()
+        return machine.id in (found.id for found in _find_machines())
     except Ec2Error:
         return True
-    return bool(found) and found.id == machine.id
 
 
 def offer(catalog: dict[str, Any], model: str, command: list[str]) -> int:
@@ -176,7 +184,7 @@ def offer(catalog: dict[str, Any], model: str, command: list[str]) -> int:
     size = _size_for(model, catalog["models"][model]["serve"])
     if not ask(
         f"{model} isn't running. Rent a machine for it? It's {_dollars(size.type, 1)} an hour, and ready in"
-        f" about 10 minutes.\nIt's deleted after 30 minutes without use, or {HOURS} hours at most."
+        f" 10 to 20 minutes.\nIt's deleted after 30 minutes without use, or {HOURS} hours at most."
     ):
         return 1
     return _up(catalog, model, HOURS, command)
@@ -305,11 +313,13 @@ def _extend(machine: Machine, hours: int) -> None:
     deadline = (_deadline(machine) or now) + hours * 3600
     if deadline > now + MAX_HOURS * 3600:
         raise Ec2Error(f"that's more than {MAX_HOURS} hours from now")
-    print(f"{hours} more h: at most {_dollars(machine.type, hours)} more.")
+    print(f"{hours} more h: at most about {_dollars(machine.type, hours)} more.")
     _set_deadline(machine, deadline)
 
 
 def _status(address: str) -> None:
+    if saver := _aws(*FIND_SAVER):
+        print(f"{saver} is saving copies of models, for about $0.25 an hour. It deletes itself when done.")
     machines = _find_machines()
     if not machines:
         print("No GPU machine is running.")
@@ -367,7 +377,8 @@ def price(needs: dict[str, Any]) -> str:
 
 def _boot_script(model: str, container: str) -> str:
     account = _aws("sts", "get-caller-identity", "--query", "Account", "--output", "text")
-    files = {"serving.sh": container, "vllm.sh": (SERVERS / "vllm.sh").read_text()}
+    files = {name: (SERVERS / name).read_text() for name in ("stop-when-idle.sh", "vllm.sh")}
+    files["serving.sh"] = container
     lines = ["#!/bin/bash", f"model={model} bucket=self-hosted-ai-models-{account}"]
     for name, content in files.items():
         lines += [f"cat >/opt/{name} <<'END_OF_FILE'", content, "END_OF_FILE"]
@@ -383,11 +394,14 @@ def _launch(model: str, size: Size, hours: int, boot_script: str) -> Machine:
     machine = None
     try:  # until its timer is set, anything that goes wrong (or Ctrl-C) deletes the machine
         machine = _start(model, size, boot_script)
-        print(f"Started {machine.id} ({size.type}) for {model}: at most {_dollars(size.type, hours)}", end="")
+        print(
+            f"Started {machine.id} ({size.type}) for {model}: at most about {_dollars(size.type, hours)}",
+            end="",
+        )
         print(f" for {hours} h.", flush=True)
         _set_deadline(machine, time.time() + hours * 3600)
     except BaseException as error:
-        _delete_unprotected(machine, interrupted=not isinstance(error, Ec2Error))
+        _delete_unprotected(machine, rented=not isinstance(error, NothingRented))
         raise
     return machine
 
@@ -416,23 +430,28 @@ def _start(model: str, size: Size, boot_script: str) -> Machine:
                 return Machine(started, size.type, model, datetime.now(UTC).isoformat())
             except Ec2Error as error:
                 problem = str(error)
-            # Each subnet is a different data centre: if one has no GPU free, another may.
-            if "InsufficientInstanceCapacity" not in problem:
+            # Each subnet is a different data centre: if one has no such GPU free, or at all, another may.
+            if "InsufficientInstanceCapacity" not in problem and "Unsupported" not in problem:
                 break
         if "InsufficientInstanceCapacity" in problem:
-            raise Ec2Error(f"AWS has no free {size.type} right now; try again later")
+            raise NothingRented(f"AWS has no free {size.type} right now; try again later")
         # The last machine uses up the account's GPU allowance until AWS has finished deleting it.
         if "VcpuLimitExceeded" not in problem:
             break
+    else:
+        raise NothingRented(
+            f"{problem}\nIf no machine was being deleted, this account's allowance is too small: ask AWS for"
+            ' more, under Service Quotas > EC2 > "Running On-Demand G and VT instances"'
+        )
     raise Ec2Error(problem)
 
 
-def _delete_unprotected(machine: Machine | None, interrupted: bool) -> None:
+def _delete_unprotected(machine: Machine | None, rented: bool) -> None:
     for stop in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
         signal.signal(stop, signal.SIG_IGN)  # nothing may interrupt this, here or in `aws`
     try:
-        # If starting one was interrupted, AWS may take a moment to list it.
-        for attempt in range(4 if interrupted else 1):
+        # Unless AWS said no, it may have started one, and can take a moment to list it.
+        for attempt in range(4 if rented else 0):
             if attempt:
                 time.sleep(5)
             # Not one that another terminal rented: that has its deadline.
@@ -506,8 +525,7 @@ class Tunnel:
         """AWS's list can miss a running machine for a moment, so it takes a few looks to be sure."""
         for _ in range(4):
             time.sleep(5)
-            found = _find_machine()
-            if found and found.id == self.machine.id:
+            if self.machine.id in (machine.id for machine in _find_machines()):
                 return False
         return True
 
@@ -546,8 +564,11 @@ class Tunnel:
 
 def _connect(catalog: dict[str, Any], machine: Machine, agent: list[str]) -> int:
     _need_plugin()
+    if not _has_timer(machine):  # this computer stopped between renting it and setting one
+        print(f"{machine.id} has no deadline, so it gets one: {HOURS} hours from now.")
+        _set_deadline(machine, time.time() + HOURS * 3600)
     address = catalog["backends"]["ec2"]["base_url"]
-    print(f"Connecting to {machine.model}. A new machine takes about 10 minutes to load it.", flush=True)
+    print(f"Connecting to {machine.model}. A new machine takes 10 to 20 minutes to load it.", flush=True)
     began = time.time()
     tunnel = Tunnel(machine, urlsplit(address).port or 80)
     try:

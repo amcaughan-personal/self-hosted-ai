@@ -143,7 +143,7 @@ class Session:
         command += ["--from", str(start), "--how", self.how] if start else []
         cost = price(self.catalog, model, place)
         if self.place == place and cost:  # a rented place runs one model at a time
-            title = f"{model} needs its own machine ({cost}), ready in 15 to 20 minutes"
+            title = f"{model} needs its own machine ({cost}), ready in 10 to 20 minutes"
             if pick(title, ["Delete this machine and rent that one", f"Stay with {self.model}"]) != 0:
                 return
             if PLACES[place].main(self.catalog, ["down"]) == 0:
