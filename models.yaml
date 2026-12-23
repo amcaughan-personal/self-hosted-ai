@@ -10,7 +10,7 @@ backends:
   bedrock:
     base_url: https://bedrock-runtime.us-east-2.amazonaws.com/openai/v1
     key: {bedrock: us-east-2}
-  # Ollama on this machine: servers/ollama.sh up
+  # This computer: ai local up <model>
   local:
     base_url: http://localhost:11434/v1
     context: 32768 # set in servers/ollama.sh
@@ -22,7 +22,8 @@ backends:
 server_image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
 
 # Everything about each model.
-#   ids      what each backend that has it calls it. The first is used when --on isn't given
+#   ids      what each backend that has it calls it. The first is used when --on isn't given. One with
+#            `serve` is also on ec2, and on local if this computer has a big enough GPU
 #   context  the most tokens it can take per request
 # and for one we can run on a GPU of our own:
 #   source   where it comes from, at an exact version: a Hugging Face model@commit
@@ -38,7 +39,6 @@ models:
     ids:
       bedrock: openai.gpt-oss-20b-1:0
       local: gpt-oss:20b
-      ec2: gpt-oss-20b
     source: openai/gpt-oss-20b@6cee5e81ee83917806bbde320786a8fb61efebee
     serve:
       gpu_memory: 24
@@ -46,8 +46,6 @@ models:
   # The best that one 48 GB GPU can run.
   qwen4-35b:
     context: 128000
-    ids:
-      ec2: qwen4-35b
     source: Qwen/Qwen4-35B-A3B-FP8@96ea0a8503cae69ab63ba4710bce595e50d2998e
     saved: ready
     serve:
@@ -66,8 +64,6 @@ models:
         - fp8
   qwen3.8-27b:
     context: 128000
-    ids:
-      ec2: qwen3.8-27b
     source: Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81
     serve:
       gpu_memory: 48
@@ -76,8 +72,6 @@ models:
   z-image-turbo:
     makes: images
     settings: {num_inference_steps: 9, guidance_scale: 0} # what its makers recommend
-    ids:
-      ec2: z-image-turbo
     source: Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6
     serve:
       gpu_memory: 48 # 24 is only enough for pictures up to 1024x1024

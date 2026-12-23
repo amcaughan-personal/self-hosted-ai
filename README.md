@@ -55,6 +55,17 @@ ai ec2 down
 
 If you forget, it deletes itself after 30 minutes without use, or 4 hours at most.
 
+You can also just ask for the model, with `ai opencode --model qwen3.8-27b --on ec2` or `ai image`.
+If it isn't running, `ai` says what a machine costs and asks before renting one.
+
+### Use this computer
+
+```bash
+ai local up gpt-oss-20b -- opencode     # ai local down stops it
+```
+
+This needs Docker. Without a big NVIDIA GPU it's slow, and only small models fit.
+
 ### Make pictures
 
 Start the machine once, and leave this open:
@@ -127,10 +138,15 @@ What this gives up: features only one vendor's own API has, such as some kinds o
 - **Bedrock** needs an AWS session. `ai` turns it into a key that works only for Bedrock and lasts
   up to 12 hours (or until the session ends, if that's sooner): for a longer sitting, exit and
   start again with `ai opencode --continue --model ...`.
-- **This computer** (`local`): `servers/ollama.sh up` runs [Ollama](https://ollama.com) in Docker.
-  On a CPU, a small task takes seconds, but a coding agent takes minutes per change: it sends about 10,000
-  tokens of instructions before your question.
-- **A rented GPU:** `ai ec2 up <model>`; see below.
+- **This computer** (`local`): `ai local up <model>`. If it has an NVIDIA GPU with enough memory for
+  the model, that runs the same server as a rented machine. Otherwise it runs a compressed copy in
+  [Ollama](https://ollama.com), for the models that name one. On a CPU, a small task takes seconds,
+  but a coding agent takes minutes per change: it sends about 10,000 tokens of instructions before
+  your question.
+- **A rented GPU** (`ec2`): `ai ec2 up <model>`; see below.
+
+If the model you ask for isn't running on `local` or `ec2`, `ai` offers to start it there. A script
+is never asked, and never rents anything by accident: it has to run `ai ec2 up` itself.
 
 ## The rented GPU
 
@@ -173,8 +189,8 @@ Nothing on the machine is kept, so each one starts by fetching the model. It use
 from Hugging Face.
 
 `servers/vllm.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
-its own NVIDIA GPU, run it directly. It answers at the same address as a rented one, so use
-`--on ec2` there too. It downloads the model, or uses a folder that already holds it: `MODEL_DIR=<folder> servers/vllm.sh up <model>`.
+its own NVIDIA GPU, `ai local` runs it. It downloads the model, or uses a folder that already holds
+it: `MODEL_DIR=<folder> ai local up <model>`.
 
 ## Saved models
 
@@ -308,8 +324,8 @@ permission to invoke the models.
 models.yaml    the backends, and everything about each model
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
-servers/       model servers to run yourself: ollama.sh (the `local` backend), vllm.sh (`ec2`), which
-               `ai ec2` runs on a rented machine. models.sh keeps copies of models
+servers/       model servers to run yourself: vllm.sh, on a rented machine or this one, and
+               ollama.sh, on this one without a GPU. models.sh keeps copies of models
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/gpu: what a rented GPU
                machine starts from (its settings and roles; the machine itself is `ai ec2`'s).
@@ -324,9 +340,9 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this computer and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work, and tokens or cost
    per run.
-3. **A rented GPU.** Done: `ai ec2`, for text and pictures. Still to come: offering to rent one when
-   `ai` needs it, one command that tests a new model, sound and video, and bigger models on bigger
-   machines.
+3. **A rented GPU.** Done: `ai ec2`, for text and pictures. `ai` offers to rent one when it's
+   needed. Still to come: one command that tests a new model, sound and video, and bigger models on
+   bigger machines.
 4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on
    Bedrock, then with a model server beside the task in the same pod, on a GPU node that exists
    only while it runs.

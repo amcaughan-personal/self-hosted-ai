@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from connect.agents import launch, launch_task
-from connect.catalog import load_catalog, resolve
+from connect.catalog import load_catalog, places, resolve
 from connect.drill import check, connections, drill
 
 REPO = Path(__file__).parents[2]
@@ -136,8 +136,8 @@ def test_every_model_in_the_repo_resolves_on_every_backend(monkeypatch):
     for backend in catalog["backends"].values():
         if variable := backend.get("key", {}).get("env"):
             monkeypatch.setenv(variable, "example")
-    for name, model in catalog["models"].items():
-        for backend in model["ids"]:
+    for name in catalog["models"]:
+        for backend in places(catalog, name):
             assert resolve(catalog, name, backend).model_id
 
 

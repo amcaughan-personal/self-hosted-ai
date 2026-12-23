@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Serve one model from this machine's NVIDIA GPU: vLLM in Docker, reachable from this machine only.
-# Needs the NVIDIA Container Toolkit. `ai ec2` runs this on a rented machine; on a machine of your
-# own, run it yourself.
+# Needs the NVIDIA Container Toolkit. `ai ec2` runs this on a rented machine, and `ai local` on this one.
 #
 #   servers/vllm.sh up <model>    start it. The first time, it downloads the model
 #   servers/vllm.sh down          stop it. The download stays in the Docker volume
@@ -11,6 +10,7 @@
 set -euo pipefail
 
 name=self-hosted-ai-vllm
+port=${PORT:-8000}
 
 usage() {
   sed -n '2,10s/^# \{0,1\}//p' "$0"
@@ -30,11 +30,11 @@ up() { # <model>
   fi
 
   docker rm -f "$name" >/dev/null 2>&1 || true
-  docker run -d --name "$name" --gpus all --ipc=host -p 127.0.0.1:8000:8000 \
+  docker run -d --name "$name" --gpus all --ipc=host -p "127.0.0.1:$port:8000" \
     -e VLLM_NO_USAGE_STATS=1 -e HF_HUB_DISABLE_TELEMETRY=1 \
     -v "$name:/root/.cache/huggingface" "${place[@]}" "$image" \
     "${command[@]}" "${at[@]}" "${options[@]}" >/dev/null
-  until curl -sf -o /dev/null http://localhost:8000/health; do
+  until curl -sf -o /dev/null "http://localhost:$port/health"; do
     if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then
       docker logs --tail 30 "$name"
       echo "vLLM stopped; its last output is above" >&2

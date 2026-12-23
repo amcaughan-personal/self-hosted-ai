@@ -17,13 +17,13 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
-from connect.catalog import makes_images
+from connect.catalog import served
+from connect.place import ask, example, run_agent
 from connect.serving import serving
 
 SERVERS = Path(__file__).parents[3] / "servers"
@@ -31,13 +31,14 @@ REGION = "us-east-2"
 NAME = "self-hosted-ai-gpu"  # the launch template, the machine's Name tag and its role
 TIMER = f"{NAME}-stop"  # and the role that the timer uses
 MAX_HOURS = 12
+HOURS = 4  # unless asked for more or less
 
 HELP = f"""\
 ai ec2: rent an AWS machine with a GPU, to run one of our own models.
 
 Usage:
   ai ec2 up <model> [--hours <n>] [-- <agent>...]
-                          rent one for at most n hours (default 4) and connect. With an agent, start
+                          rent one for at most n hours (default {HOURS}) and connect. With an agent, start
                           it on the model, in this folder, once it's ready
   ai ec2 connect [-- <agent>...]    connect again to the one that's running
   ai ec2 extend <n>       n more hours, up to {MAX_HOURS} from now
@@ -98,7 +99,7 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     up = commands.add_parser("up", usage="ai ec2 up <model> [--hours <n>] [-- <agent>...]")
     up.add_argument("model")
-    up.add_argument("--hours", type=_hours, default=4)
+    up.add_argument("--hours", type=_hours, default=HOURS)
     commands.add_parser("connect", usage="ai ec2 connect [-- <agent>...]")
     commands.add_parser("extend", usage="ai ec2 extend <hours>").add_argument("hours", type=_hours)
     for name in ("status", "shell", "down"):
@@ -107,22 +108,14 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
     if agent and args.command not in ("up", "connect"):
         parser.error(f"{args.command} doesn't take an agent")
 
-    # A closed terminal or a `kill` ends this like any error, so that everything is still cleaned up.
-    for stop in (signal.SIGHUP, signal.SIGTERM):
-        signal.signal(stop, lambda *_: sys.exit(1))
+    _end_cleanly()
     address = catalog["backends"]["ec2"]["base_url"]
     try:
         match args.command:
             case "up":
-                _need_plugin()
-                container = serving(catalog, args.model)
-                size = _size_for(args.model, catalog["models"][args.model]["serve"])
-                machine = _launch(args.model, size, args.hours, _boot_script(args.model, container))
-                return _connect(machine, address, agent, _example(catalog, machine.model))
+                return _up(catalog, args.model, args.hours, agent)
             case "connect":
-                _need_plugin()
-                machine = _need_machine()
-                return _connect(machine, address, agent, _example(catalog, machine.model))
+                return _connect(catalog, _need_machine(), agent)
             case "extend":
                 _extend(_need_machine(), args.hours)
             case "status":
@@ -139,6 +132,37 @@ def main(catalog: dict[str, Any], arguments: list[str]) -> int:
     except KeyboardInterrupt:
         return 130
     return 0
+
+
+def _end_cleanly() -> None:
+    """A closed terminal or a `kill` ends this like any error, so everything is still cleaned up."""
+    for stop in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(stop, lambda *_: sys.exit(1))
+
+
+def offer(catalog: dict[str, Any], model: str, command: list[str]) -> int:
+    """Connect to the machine if it's running the model, or rent one if the user agrees. Then run
+    the command on it."""
+    _end_cleanly()
+    if machine := _find_machine():
+        if machine.model != model:
+            raise Ec2Error(f"the rented machine is running {machine.model}: to replace it, ai ec2 down first")
+        return _connect(catalog, machine, command)
+    size = _size_for(model, catalog["models"][model]["serve"])
+    if not ask(
+        f"{model} isn't running. Rent a machine for it? It's {_dollars(size.type, 1)} an hour, and ready in"
+        f" about 10 minutes.\nIt's deleted after 30 minutes without use, or {HOURS} hours at most."
+    ):
+        return 1
+    return _up(catalog, model, HOURS, command)
+
+
+def _up(catalog: dict[str, Any], model: str, hours: int, agent: list[str]) -> int:
+    _need_plugin()
+    container = serving(catalog, model)
+    size = _size_for(model, catalog["models"][model]["serve"])
+    machine = _launch(model, size, hours, _boot_script(model, container))
+    return _connect(catalog, machine, agent)
 
 
 def _hours(text: str) -> int:
@@ -440,16 +464,20 @@ class Tunnel:
             os.killpg(self._session.pid, signal.SIGTERM)
 
 
-def _connect(machine: Machine, address: str, agent: list[str], example: str) -> int:
+def _connect(catalog: dict[str, Any], machine: Machine, agent: list[str]) -> int:
+    _need_plugin()
+    address = catalog["backends"]["ec2"]["base_url"]
     print(f"Connecting to {machine.model}. A new machine takes about 10 minutes to load it.", flush=True)
     began = time.time()
     tunnel = Tunnel(machine, urlsplit(address).port or 80)
     try:
         _wait_until_ready(tunnel, address)
         if agent:
-            return _run_agent(agent, machine.model)
+            # Ctrl-C is for the agent. (A handler, unlike SIG_IGN, isn't passed on to it.)
+            signal.signal(signal.SIGINT, lambda *_: None)
+            return run_agent(agent, machine.model, "ec2")
         print(f"Ready after {_minutes(time.time() - began)}. Leave this open, and in another terminal:")
-        print(f"  {example}")
+        print(f"  {example(catalog, machine.model, 'ec2')}")
         print("Or point any tool that speaks the OpenAI API at it (any API key will do):")
         print(f"  address {address}, model {machine.model}")
         print(f"That's a private tunnel from this computer to {machine.id}: nothing else can reach it.")
@@ -464,19 +492,6 @@ def _connect(machine: Machine, address: str, agent: list[str], example: str) -> 
             print(
                 f"Disconnected. {machine.id} is still running, {rate}: `ai ec2 down` deletes it.", flush=True
             )
-
-
-def _example(catalog: dict[str, Any], model: str) -> str:
-    command = 'ai image "a red fox"' if makes_images(catalog, model) else "ai opencode"
-    return f"{command} --model {model} --on ec2"
-
-
-def _run_agent(agent: list[str], model: str) -> int:
-    # Ctrl-C is for the agent. (A handler, unlike SIG_IGN, isn't passed on to it.)
-    signal.signal(signal.SIGINT, lambda *_: None)
-    return subprocess.run(
-        [sys.executable, "-m", "connect", *agent, "--model", model, "--on", "ec2"]
-    ).returncode
 
 
 def _wait_until_ready(tunnel: Tunnel, address: str) -> None:
@@ -501,11 +516,7 @@ def _wait_until_ready(tunnel: Tunnel, address: str) -> None:
 
 
 def _ready(address: str, model: str) -> bool:
-    try:
-        with urllib.request.urlopen(f"{address}/models", timeout=5) as response:
-            return f'"{model}"' in response.read().decode()
-    except OSError:
-        return False
+    return model in served(address)
 
 
 def _stage(machine: Machine) -> str:

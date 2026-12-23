@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The `local` backend: Ollama in Docker, reachable from this machine only.
 #
-#   servers/ollama.sh up                 start it, and download gpt-oss-20b (13 GB) the first time
-#   servers/ollama.sh pull <model>       download another model
+# `ai local` runs this. A model is called what Ollama calls it, such as gpt-oss:20b.
+#
+#   servers/ollama.sh up <model>         start it, and download the model the first time
 #   servers/ollama.sh down               stop it; downloaded models stay in the Docker volume
 set -euo pipefail
 
@@ -12,14 +13,14 @@ context=32768 # tokens per request; models.yaml says the same. More needs more m
 
 case "${1:-}" in
   up)
+    model=${2:?which model?}
     docker rm -f "$name" >/dev/null 2>&1 || true
-    docker run -d --name "$name" -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH="$context" \
+    docker run -d --name "$name" -p "127.0.0.1:${PORT:-11434}:11434" -e OLLAMA_CONTEXT_LENGTH="$context" \
       -v "$name:/root/.ollama" "$image" >/dev/null
     until docker exec "$name" ollama list >/dev/null 2>&1; do sleep 1; done
-    docker exec "$name" ollama show gpt-oss:20b >/dev/null 2>&1 || docker exec "$name" ollama pull gpt-oss:20b
-    echo "Ollama is up: ai opencode --model gpt-oss-20b --on local"
+    docker exec "$name" ollama show "$model" >/dev/null 2>&1 || docker exec "$name" ollama pull "$model"
+    echo "Ollama is up: $model"
     ;;
-  pull) docker exec "$name" ollama pull "${2:?which model?}" ;;
   down) docker rm -f "$name" ;;
   *) sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
