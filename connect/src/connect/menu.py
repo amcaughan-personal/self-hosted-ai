@@ -58,7 +58,7 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
 
 def _text(catalog: dict[str, Any], only: Place | None, active: list[Place]) -> list[str] | None:
     models = {name: catalog["models"][name].get("about", "") for name in catalog["models"]}
-    found = _model(
+    found = which_model(
         {n: about for n, about in models.items() if makes(catalog, n) == "text"}, catalog, only, active
     )
     return ["opencode", "--model", found[0], "--on", found[1]] if found else None
@@ -77,7 +77,7 @@ def _make(
     action, start = actions[row], None
     if action.needs and not (start := begin_with(output, action.needs)):
         return None
-    if not (found := _model(able[action], catalog, only, active)):
+    if not (found := which_model(able[action], catalog, only, active)):
         return None
     prompt = input(f"{action.question}\n> ").strip()
     if not prompt:
@@ -105,7 +105,7 @@ def begin_with(output: Path, needs: str) -> Path | None:
     return None
 
 
-def _model(
+def which_model(
     models: dict[str, str], catalog: dict[str, Any], only: Place | None, active: list[Place]
 ) -> Place | None:
     """Which model, and where. `models` has a few words about each."""

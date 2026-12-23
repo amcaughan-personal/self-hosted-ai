@@ -83,6 +83,7 @@ Then it stays open. Type what you want, see the result, and ask again:
 > make it night
 > /undo                             go back one
 > /size                             whatever this model lets you choose
+> /model                            the last request again, with another model
 > /quit                             it asks whether to delete the machine
 ```
 

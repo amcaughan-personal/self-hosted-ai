@@ -1,5 +1,6 @@
 """What the menu opens for pictures, speech and video: ask, see the result, ask again."""
 
+import os
 import sys
 from collections.abc import Callable
 from contextlib import suppress
@@ -9,7 +10,8 @@ from typing import Any
 
 from connect import ec2
 from connect.actions import ACTIONS, can
-from connect.menu import begin_with, pick
+from connect.catalog import makes
+from connect.menu import KINDS, begin_with, pick, which_model
 
 Make = Callable[[list[str]], list[Path]]  # `ai image`, `ai speech` or `ai video`, given its arguments
 FLAGS = ("size", "seconds", "voice")  # choices with an option of their own; others go through --set
@@ -73,6 +75,8 @@ class Session:
             if self._begin(name) and rest:
                 self.prompt = rest
                 self._make()
+        elif name == "model":
+            self._switch()
         elif name in self.choices:
             options = [str(option) for option in self.choices[name]]
             row = None if rest else pick(f"{name}:", options)
@@ -117,8 +121,36 @@ class Session:
         names = ["again", *(["undo"] if action.needs == "picture" and self.kind == "images" else [])]
         names += ["from"] if action.needs else []
         names += [name for name in self.actions if name != self.how]
-        names += [*self.choices, "quit"]
+        names += [*self.choices, "model", "quit"]
         print(f"\n{action.question}  Or: {'  '.join('/' + name for name in names)}", file=sys.stderr)
+
+    def _switch(self) -> None:
+        """Carry on with another model, beginning with the last request. This becomes that session."""
+        models = {
+            name: can(self.catalog, name)[self.how]
+            for name in self.catalog["models"]
+            if makes(self.catalog, name) == self.kind and self.how in can(self.catalog, name)
+        }
+        models.pop(self.model)
+        if not models:
+            print("No other model can do this.", file=sys.stderr)
+            return
+        if not (found := which_model(models, self.catalog, None, [])):
+            return
+        model, place = found
+        start = self.before[-1] if self.before else self.start
+        command = ["session", next(k[2] for k in KINDS if k[0] == self.kind), self.prompt]
+        command += ["--from", str(start), "--how", self.how] if start else []
+        if self.place == place == "ec2":  # one machine at a time
+            cost = ec2.price(model, self.catalog["models"][model]["serve"])
+            title = f"{model} needs its own machine ({cost}), ready in 15 to 20 minutes"
+            if pick(title, ["Delete this machine and rent that one", f"Stay with {self.model}"]) != 0:
+                return
+            if ec2.main(self.catalog, ["down"]) == 0:
+                _become(["ec2", "up", model, "--", *command])
+            return
+        self._leave()
+        _become([*command, "--model", model, "--on", place])
 
     def _about(self) -> str:
         cost = ec2.so_far() if self.place == "ec2" else ""
@@ -132,3 +164,7 @@ class Session:
         with suppress(KeyboardInterrupt):
             if pick(f"The rented machine: {cost} so far", options) == 1:
                 ec2.main(self.catalog, ["down"])
+
+
+def _become(command: list[str]) -> None:
+    os.execv(sys.executable, [sys.executable, "-m", "connect", *command])

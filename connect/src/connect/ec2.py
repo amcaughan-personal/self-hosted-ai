@@ -157,6 +157,15 @@ def so_far() -> str:
     return ""
 
 
+def _is_running(machine: Machine) -> bool:
+    """False only if AWS says so."""
+    try:
+        found = _find_machine()
+    except Ec2Error:
+        return True
+    return bool(found) and found.id == machine.id
+
+
 def offer(catalog: dict[str, Any], model: str, command: list[str]) -> int:
     """Connect to the machine if it's running the model, or rent one if the user agrees. Then run
     the command on it."""
@@ -512,7 +521,7 @@ def _connect(catalog: dict[str, Any], machine: Machine, agent: list[str]) -> int
         raise Ec2Error(tunnel.ended)
     finally:
         tunnel.close()
-        if tunnel.ended != "the machine has been deleted" and (not agent or so_far()):
+        if tunnel.ended != "the machine has been deleted" and (not agent or _is_running(machine)):
             rate = f"at {_dollars(machine.type, 1)} an hour"
             print(
                 f"Disconnected. {machine.id} is still running, {rate}: `ai ec2 down` deletes it.", flush=True
