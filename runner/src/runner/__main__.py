@@ -1,7 +1,7 @@
 """Run one task with one model:
 
     ai run-task tasks/hello --model gpt-oss-20b --workspace s3://my-bucket/hello
-    ai run-task tasks/hello --model gpt-oss-20b --on laptop --workspace ./work/hello
+    ai run-task tasks/hello --model gpt-oss-20b --on local --workspace ./work/hello
 
 `ai` (connect/) turns --model and --on into the variables below; the runner itself knows nothing
 about where models run. The model's text and its tool calls stream to the terminal as they happen;

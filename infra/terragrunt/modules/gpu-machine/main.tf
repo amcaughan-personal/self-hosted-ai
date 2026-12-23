@@ -1,4 +1,4 @@
-# Everything a rented GPU machine starts from, but no machine: `ai gpu` starts and deletes
+# Everything a rented GPU machine starts from, but no machine: `ai ec2` starts and deletes
 # those. Nothing here costs anything while no machine is running.
 
 data "aws_caller_identity" "current" {}
@@ -128,7 +128,7 @@ resource "aws_iam_instance_profile" "machine" {
   role = aws_iam_role.machine.name
 }
 
-# The role of the timer that deletes a machine at its deadline. `ai gpu` creates the timer with
+# The role of the timer that deletes a machine at its deadline. `ai ec2` creates the timer with
 # each machine, and moves it to extend.
 resource "aws_iam_role" "stop" {
   name                 = "${var.name}-stop"

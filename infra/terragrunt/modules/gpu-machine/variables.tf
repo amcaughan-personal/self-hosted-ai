@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Name of the launch template and everything it uses. `ai gpu` finds them by it."
+  description = "Name of the launch template and everything it uses. `ai ec2` finds them by it."
   type        = string
 }
 

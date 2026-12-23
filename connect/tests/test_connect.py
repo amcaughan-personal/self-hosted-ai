@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -94,11 +95,36 @@ def test_command_line_mistakes_fail_cleanly(tmp_path):
     )
 
 
+def test_your_own_file_adds_to_the_shared_one(tmp_path):
+    shared, own = tmp_path / "models.yaml", tmp_path / "own.yaml"
+    shared.write_text(json.dumps(CATALOG))
+    assert load_catalog(shared, own) == CATALOG
+    own.write_text("models: {mine: {ids: {home: mine-1}}}")
+    catalog = load_catalog(shared, own)
+    assert list(catalog["models"]) == [*CATALOG["models"], "mine"]
+    assert catalog["backends"] == CATALOG["backends"]
+    assert resolve(catalog, "mine").model_id == "mine-1"
+
+
+def test_your_settings_say_where_pictures_go(tmp_path):
+    def saves_in():
+        command = [sys.executable, "-m", "connect", "help"]
+        env = {k: v for k, v in os.environ.items() if k != "MODELS_FILE"} | {"HOME": str(tmp_path)}
+        text = subprocess.run(command, env=env, capture_output=True, text=True).stdout
+        return re.search(r"where to save it \(default: (.*)/<model>\)", text)[1]
+
+    assert saves_in() == f"{tmp_path}/ai-output"
+    config = tmp_path / ".config/ai/config.yaml"
+    config.parent.mkdir(parents=True)
+    config.write_text("output: ~/pics")
+    assert saves_in() == f"{tmp_path}/pics"
+
+
 def test_help_lists_what_there_is_and_agents_keep_their_own(tmp_path):
     for args in ([], ["help"], ["--help"]):
         run = ai(tmp_path, *args)
         assert run.returncode == 0
-        assert "small              hosted, home" in run.stdout
+        assert "small hosted, home" in run.stdout
         assert "https://api.example.com/v1" in run.stdout
     assert "usage: " in ai(tmp_path, sys.executable, "--help").stdout
 

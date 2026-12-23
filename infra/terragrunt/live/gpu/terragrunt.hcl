@@ -1,4 +1,4 @@
-# What `ai gpu` starts a rented GPU machine from. No machine runs because of this.
+# What `ai ec2` starts a rented GPU machine from. No machine runs because of this.
 include "root" {
   path = find_in_parent_folders("root.hcl")
 }

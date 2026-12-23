@@ -11,12 +11,11 @@ backends:
     base_url: https://bedrock-runtime.us-east-2.amazonaws.com/openai/v1
     key: {bedrock: us-east-2}
   # Ollama on this machine: servers/ollama.sh up
-  laptop:
+  local:
     base_url: http://localhost:11434/v1
     context: 32768 # set in servers/ollama.sh
-  # vLLM on a rented GPU machine (ai gpu up <model>), or on this one's own GPU
-  # (servers/vllm.sh up <model>). It serves one model at a time.
-  gpu:
+  # vLLM on a machine with a GPU, rented from AWS: ai ec2 up <model>. It serves one model at a time.
+  ec2:
     base_url: http://localhost:8000/v1
 
 # The vLLM server that runs our own models, unless one names another image.
@@ -27,21 +26,20 @@ server_image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654
 #   context  the most tokens it can take per request
 # and for one we can run on a GPU of our own:
 #   source   where it comes from, at an exact version: a Hugging Face model@commit
-#   saved    keep our own copy (servers/models.sh save <model>): ready, or frozen, which is far
-#            cheaper but takes 12 to 48 hours to read and is billed for at least 180 days. Without
-#            this, it's downloaded from its source each time
+#   saved    keep our own copy, for a model that might be withdrawn (servers/models.sh save
+#            <model>): ready, or frozen, which is far cheaper but takes 12 to 48 hours to read and
+#            is billed for at least 180 days. Without this, it's downloaded from its source each time
 #   serve    the container that runs it: the GPU memory and ordinary memory it needs, in GB, and
 #            its options for vLLM, from its makers' page
 models:
-  # Small enough for a laptop or one 24 GB GPU; the same open weights on every backend.
+  # For testing, not real work: small enough to run at home, and on every backend.
   gpt-oss-20b:
     context: 128000
     ids:
       bedrock: openai.gpt-oss-20b-1:0
-      laptop: gpt-oss:20b
-      gpu: gpt-oss-20b
+      local: gpt-oss:20b
+      ec2: gpt-oss-20b
     source: openai/gpt-oss-20b@6cee5e81ee83917806bbde320786a8fb61efebee
-    saved: ready
     serve:
       gpu_memory: 24
       options: [--tool-call-parser, openai]
@@ -49,7 +47,7 @@ models:
   qwen4-35b:
     context: 128000
     ids:
-      gpu: qwen4-35b
+      ec2: qwen4-35b
     source: Qwen/Qwen4-35B-A3B-FP8@96ea0a8503cae69ab63ba4710bce595e50d2998e
     saved: ready
     serve:
@@ -69,9 +67,8 @@ models:
   qwen3.8-27b:
     context: 128000
     ids:
-      gpu: qwen3.8-27b
+      ec2: qwen3.8-27b
     source: Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81
-    saved: ready
     serve:
       gpu_memory: 48
       options: [--tool-call-parser, qwen3_coder, --reasoning-parser, qwen3, --language-model-only]
@@ -80,7 +77,7 @@ models:
     makes: images
     settings: {num_inference_steps: 9, guidance_scale: 0} # what its makers recommend
     ids:
-      gpu: z-image-turbo
+      ec2: z-image-turbo
     source: Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6
     serve:
       gpu_memory: 48 # 24 is only enough for pictures up to 1024x1024
@@ -107,9 +104,6 @@ models:
 archive:
   deepseek-v4.1-flash:
     source: deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaad349c28fa53ee02584ff0b48c1728522
-    saved: frozen
-  kimi-k3.1-pro:
-    source: moonshotai/Kimi-K3.1-Pro@c51ef0766d2cef8b78c972f97710245f9866c939
     saved: frozen
   # The server_image above. An image's source is docker:<image>:<tag>@<digest>.
   vllm-0.35.0:

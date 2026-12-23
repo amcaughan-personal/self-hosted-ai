@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The `laptop` backend: Ollama in Docker, reachable from this machine only.
+# The `local` backend: Ollama in Docker, reachable from this machine only.
 #
 #   servers/ollama.sh up                 start it, and download gpt-oss-20b (13 GB) the first time
 #   servers/ollama.sh pull <model>       download another model
@@ -17,7 +17,7 @@ case "${1:-}" in
       -v "$name:/root/.ollama" "$image" >/dev/null
     until docker exec "$name" ollama list >/dev/null 2>&1; do sleep 1; done
     docker exec "$name" ollama show gpt-oss:20b >/dev/null 2>&1 || docker exec "$name" ollama pull gpt-oss:20b
-    echo "Ollama is up: ai opencode --model gpt-oss-20b --on laptop"
+    echo "Ollama is up: ai opencode --model gpt-oss-20b --on local"
     ;;
   pull) docker exec "$name" ollama pull "${2:?which model?}" ;;
   down) docker rm -f "$name" ;;
