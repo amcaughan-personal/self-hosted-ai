@@ -13,14 +13,14 @@ from typing import Any, NoReturn
 
 import yaml
 
-from connect import ec2, image, menu, speech, video, writer
+from connect import image, menu, speech, video, writer
 from connect.actions import NAMES, Action, choose
 from connect.agents import launch
-from connect.catalog import Connection, load_catalog, makes, places, resolve, served
+from connect.catalog import Connection, load_catalog, makes, served
 from connect.drill import connections, drill, find_tasks
-from connect.running import PLACES, running
 from connect.serving import saved, serving
 from connect.session import Session
+from connect.where import PLACES, places, price, resolve, running
 
 REPO = Path(__file__).parents[3]
 
@@ -121,7 +121,7 @@ def main() -> None:
             sys.argv[1:] = menu.choose(catalog, output) or sys.exit()
         except ValueError as error:
             sys.exit(f"ai: {error}")
-    if sys.argv[1:2] in (["ec2"], ["local"]):  # before anything reads its arguments: some are an agent's
+    if sys.argv[1:] and sys.argv[1] in PLACES:  # before anything reads its arguments: some are an agent's
         sys.exit(PLACES[sys.argv[1]].main(catalog, sys.argv[2:]))
 
     # No abbreviations and no built-in --help, so that agents get their own options untouched.
@@ -411,10 +411,9 @@ def _models(catalog: dict[str, Any]) -> str:
     width = max(len(name) for name in catalog["models"])
     lines = []
     for name, model in catalog["models"].items():
-        found = {place: "" for place in places(catalog, name)}
-        if "serve" in model:
-            found["ec2"] = f" ({ec2.price(name, model['serve'])})"
-        line = f"  {name:{width}} {', '.join(place + cost for place, cost in found.items())}"
+        costs = {place: price(catalog, name, place) for place in places(catalog, name)}
+        found = [f"{place} ({cost})" if cost else place for place, cost in costs.items()]
+        line = f"  {name:{width}} {', '.join(found)}"
         made = {"images": "  makes pictures", "speech": "  speaks", "video": "  makes videos"}.get(
             makes(catalog, name), ""
         )

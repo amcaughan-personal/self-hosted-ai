@@ -1,10 +1,33 @@
-"""What the places that can start a model (ec2.py, local.py) share."""
+"""A place that can start a model: what each one (ec2.py, local.py) has to do, and what they share."""
 
 import subprocess
 import sys
-from typing import Any
+from typing import Any, Protocol
 
 from connect.catalog import makes
+
+
+class Place(Protocol):
+    """Each is a module with these functions. where.py lists them, and nothing else asks which is which."""
+
+    def main(self, catalog: dict[str, Any], arguments: list[str]) -> int:
+        """`ai <place> ...`. All have `up <model> [-- <command>]`, `status` and `down`. If it costs
+        money, whatever `up` starts must also stop by itself, even if this computer is off."""
+
+    def offer(self, catalog: dict[str, Any], model: str, command: list[str]) -> int:
+        """Start the model if the user agrees, then run the `ai` command on it."""
+
+    def fits(self, needs: dict[str, Any]) -> bool:
+        """Can it run a model that needs this (its `serve`)?"""
+
+    def price(self, needs: dict[str, Any]) -> str:
+        """What that costs, such as "$1.86 an hour", or nothing if it's free."""
+
+    def running(self) -> list[str]:
+        """The models it's running that may not be connected. Those that are answer at its address."""
+
+    def so_far(self) -> str:
+        """How long what it's paying for has run, and the cost, or nothing if there isn't any."""
 
 
 def ask(question: str) -> bool:

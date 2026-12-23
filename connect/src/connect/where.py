@@ -1,0 +1,74 @@
+"""Where each model can run, and what's running now. Only this file knows which places `ai` can start
+a model in: another one, such as a Kubernetes cluster, is a module that does what place.py says, a line
+in PLACES, and a backend in config.yaml."""
+
+from collections.abc import Iterator
+from typing import Any
+
+from connect import ec2, local
+from connect.catalog import Connection, api_key, served
+from connect.place import Place
+
+PLACES: dict[str, Place] = {"ec2": ec2, "local": local}  # by the name of the backend that each one starts
+
+
+def places(catalog: dict[str, Any], model: str) -> dict[str, str]:
+    """The backends that have a model, and what each calls it. One that says how to serve it can also
+    run in any place that's big enough, under its own name."""
+    entry = catalog["models"][model]
+    found = dict(entry.get("ids", {}))
+    for name, place in PLACES.items():
+        if name in catalog["backends"] and "serve" in entry and place.fits(entry["serve"]):
+            found.setdefault(name, model)
+    return found
+
+
+def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> Connection:
+    """The connection for a model on a backend (default: the first one the model lists)."""
+    models, backends = catalog["models"], catalog["backends"]
+    if model not in models:
+        raise ValueError(f"no model {model!r} (have: {', '.join(models)})")
+    found = places(catalog, model)
+    if backend in PLACES and backend not in found and "serve" in models[model]:
+        needs = models[model]["serve"]["gpu_memory"]
+        raise ValueError(f"{model} needs a GPU with {needs} GB, which {backend} doesn't have")
+    if not found:
+        raise ValueError(f"nothing here can run {model}")
+    backend = backend or next(iter(found))
+    if backend not in found:
+        raise ValueError(f"{model} isn't on {backend!r} (it's on: {', '.join(found)})")
+    if backend not in backends:
+        raise ValueError(f"no backend {backend!r} (have: {', '.join(backends)})")
+    entry = backends[backend]
+    context = models[model].get("context", 0)
+    return Connection(
+        model=model,
+        backend=backend,
+        base_url=entry["base_url"],
+        model_id=found[backend],
+        context=min(context, entry.get("context", context)),
+        api_key=api_key(backend, entry.get("key")),
+        settings=models[model].get("settings", {}),
+        voice=models[model].get("voice", ""),
+    )
+
+
+def running(catalog: dict[str, Any], backend: str | None = None) -> Iterator[tuple[str, str]]:
+    """Each model that's running, and where: those connected first."""
+    look = [name for name in PLACES if backend in (None, name) and name in catalog["backends"]]
+    for name in look:
+        found = served(catalog["backends"][name]["base_url"])
+        yield from ((m, name) for m in catalog["models"] if places(catalog, m).get(name) in found)
+    for name in look:
+        yield from ((m, name) for m in PLACES[name].running() if m in catalog["models"])
+
+
+def price(catalog: dict[str, Any], model: str, backend: str) -> str:
+    """What it costs to run a model there, or nothing if that isn't by the hour."""
+    needs = catalog["models"][model].get("serve")
+    return PLACES[backend].price(needs) if needs and backend in PLACES else ""
+
+
+def so_far(backend: str) -> str:
+    """How long what's rented there has run, and its cost, or nothing if nothing is."""
+    return PLACES[backend].so_far() if backend in PLACES else ""

@@ -7,11 +7,12 @@ import argparse
 import os
 import subprocess
 import sys
+from functools import cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from connect.catalog import own_gpu, served
+from connect.catalog import served
 from connect.place import ask, example, run_agent
 
 SERVERS = Path(__file__).parents[3] / "servers"
@@ -78,18 +79,46 @@ def offer(catalog: dict[str, Any], model: str, command: list[str]) -> int:
     return run_agent(command, model, "local")
 
 
+def fits(needs: dict[str, Any]) -> bool:
+    return own_gpu() >= int(needs["gpu_memory"])
+
+
+def price(_: dict[str, Any]) -> str:
+    return ""
+
+
+def running() -> list[str]:
+    return []  # whatever is, answers at its address
+
+
+def so_far() -> str:
+    return ""
+
+
+@cache
+def own_gpu() -> int:
+    """The memory of this computer's biggest NVIDIA GPU, in GB, or 0 without one."""
+    try:
+        query = ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"]
+        sizes = subprocess.run(query, capture_output=True, text=True, check=True).stdout.split()
+        return max(round(int(size) / 1024) for size in sizes)
+    except OSError, subprocess.CalledProcessError, ValueError:
+        return 0
+
+
 def _up(catalog: dict[str, Any], model: str) -> None:
     entry = catalog["models"].get(model)
     if not entry:
         raise ValueError(f"no model {model!r}")
-    needs = entry.get("serve", {}).get("gpu_memory")
+    serve = entry.get("serve")
     small = entry.get("ids", {}).get("local")
-    if needs and own_gpu() >= needs:
+    if serve and fits(serve):
         command = [SERVERS / "vllm.sh", "up", model]
     elif small:
         command = [SERVERS / "ollama.sh", "up", small]
-    elif needs:
-        raise ValueError(f"{model} needs an NVIDIA GPU with {needs} GB, and this computer {_has()}")
+    elif serve:
+        needs = f"an NVIDIA GPU with {serve['gpu_memory']} GB"
+        raise ValueError(f"{model} needs {needs}, and this computer {_has()}")
     else:
         raise ValueError(f"{model} can't run on this computer")
     _down()

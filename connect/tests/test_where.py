@@ -1,13 +1,16 @@
-"""Without --model, a command goes to what's running."""
+"""Where models run. Without --model, a command goes to what's running."""
 
+import inspect
 import os
+from types import SimpleNamespace
 
 import pytest
 
 from connect import __main__ as cli
-from connect import actions, running
+from connect import actions, menu, where
+from connect.place import Place
 
-SERVE = {"source": "a/b@c", "serve": {"gpu_memory": 999}}
+SERVE = {"source": "a/b@c", "serve": {"gpu_memory": 48}}
 CATALOG = {
     "backends": {
         "ec2": {"base_url": "ec2"},
@@ -28,10 +31,10 @@ def here(monkeypatch):
     """What answers at each address, and what's on the rented machine."""
     here = {"rented": None}
     for module in (cli, actions):
-        monkeypatch.setattr(module, "running", running.running)
-    for module in (cli, running):
+        monkeypatch.setattr(module, "running", where.running)
+    for module in (cli, where):
         monkeypatch.setattr(module, "served", lambda address: here.get(address, []))
-    monkeypatch.setattr(running.ec2, "running", lambda: here["rented"])
+    monkeypatch.setattr(where.ec2, "running", lambda: [here["rented"]])
     return here
 
 
@@ -79,3 +82,38 @@ def test_last_is_the_newest_picture(tmp_path):
         (tmp_path / name / "x.png").touch()
         os.utime(tmp_path / name / "x.png", (1000 - age, 1000 - age))
     assert cli._picture("last", tmp_path) == tmp_path / "new/x.png"
+
+
+@pytest.mark.parametrize("name", where.PLACES)
+def test_a_place_does_all_that_the_others_do(name):
+    for function in (name for name in vars(Place) if not name.startswith("_")):
+        ours = inspect.signature(getattr(where.PLACES[name], function))
+        asked = inspect.signature(getattr(Place, function))
+        assert len(ours.parameters) == len(asked.parameters) - 1  # without `self`
+
+
+def test_a_new_place_needs_only_to_be_listed(here, monkeypatch):
+    """Such as a cluster: nothing else has to know about it."""
+    cluster = SimpleNamespace(
+        fits=lambda needs: needs["gpu_memory"] > 40,
+        price=lambda _: "$3.00 an hour",
+        running=lambda: ["usual"],
+        so_far=lambda: "1 h, about $3.00",
+    )
+    monkeypatch.setitem(where.PLACES, "cluster", cluster)
+    catalog = CATALOG | {"backends": CATALOG["backends"] | {"cluster": {"base_url": "c"}}}
+    assert where.places(catalog, "usual") == {"ec2": "usual", "cluster": "usual"}
+    assert where.places(catalog, "talker") == {"local": "talker:small", "hosted": "t"}
+    assert where.resolve(catalog, "usual", "cluster").base_url == "c"
+    assert list(where.running(catalog)) == [("usual", "cluster")]
+    assert "usual  ec2 ($1.86 an hour), cluster ($3.00 an hour)" in cli._models(catalog)
+    assert menu._where(catalog, "usual", "cluster") == "cluster, $3.00 an hour"
+
+
+def test_a_model_too_big_for_a_place_isnt_offered_there(here):
+    catalog = CATALOG | {"models": {"huge": {"serve": {"gpu_memory": 999}}}}
+    assert where.places(catalog, "huge") == {}
+    with pytest.raises(ValueError, match="huge needs a GPU with 999 GB, which ec2 doesn't have"):
+        where.resolve(catalog, "huge", "ec2")
+    with pytest.raises(ValueError, match="nothing here can run huge"):
+        where.resolve(catalog, "huge")

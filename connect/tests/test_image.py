@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 from connect import __main__ as cli
-from connect.catalog import resolve
 from connect.drill import connections
 from connect.image import make
+from connect.where import resolve
 
 CATALOG = {
     "backends": {"ec2": {"base_url": "http://localhost:1/v1"}},

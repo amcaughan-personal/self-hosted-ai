@@ -8,10 +8,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from connect import ec2
 from connect.actions import ACTIONS, can
 from connect.catalog import makes
 from connect.menu import KINDS, begin_with, pick, which_model
+from connect.where import PLACES, price, so_far
 
 Make = Callable[[list[str]], list[Path]]  # `ai image`, `ai speech` or `ai video`, given its arguments
 FLAGS = ("size", "seconds", "voice")  # choices with an option of their own; others go through --set
@@ -141,29 +141,29 @@ class Session:
         start = self.before[-1] if self.before else self.start
         command = ["session", next(k[2] for k in KINDS if k[0] == self.kind), self.prompt]
         command += ["--from", str(start), "--how", self.how] if start else []
-        if self.place == place == "ec2":  # one machine at a time
-            cost = ec2.price(model, self.catalog["models"][model]["serve"])
+        cost = price(self.catalog, model, place)
+        if self.place == place and cost:  # a rented place runs one model at a time
             title = f"{model} needs its own machine ({cost}), ready in 15 to 20 minutes"
             if pick(title, ["Delete this machine and rent that one", f"Stay with {self.model}"]) != 0:
                 return
-            if ec2.main(self.catalog, ["down"]) == 0:
-                _become(["ec2", "up", model, "--", *command])
+            if PLACES[place].main(self.catalog, ["down"]) == 0:
+                _become([place, "up", model, "--", *command])
             return
         self._leave()
         _become([*command, "--model", model, "--on", place])
 
     def _about(self) -> str:
-        cost = ec2.so_far() if self.place == "ec2" else ""
+        cost = so_far(self.place)
         return f"{self.model} on {self.place}{f', {cost} so far' if cost else ''}"
 
     def _leave(self) -> None:
         """Nobody should forget that they're paying for a machine."""
-        if self.place != "ec2" or not (cost := ec2.so_far()):
+        if not (cost := so_far(self.place)):
             return
         options = ["Leave it running: it's deleted after 30 minutes without use", "Delete it now"]
         with suppress(KeyboardInterrupt):
             if pick(f"The rented machine: {cost} so far", options) == 1:
-                ec2.main(self.catalog, ["down"])
+                PLACES[self.place].main(self.catalog, ["down"])
 
 
 def _become(command: list[str]) -> None:

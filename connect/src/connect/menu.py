@@ -11,10 +11,9 @@ import tty
 from pathlib import Path
 from typing import Any
 
-from connect import ec2
 from connect.actions import ACTIONS, can
-from connect.catalog import makes, places
-from connect.running import running
+from connect.catalog import makes
+from connect.where import places, price, running
 
 Place = tuple[str, str]  # a model, and the backend it's on
 KINDS = [  # what a model makes, how the menu puts it, and its command
@@ -114,9 +113,7 @@ def which_model(
         (name, place) for name in models for place in places(catalog, name) if only in (None, (name, place))
     ]
     found.sort(key=lambda each: each not in active)  # what's running needs no waiting
-    wheres = [
-        _where(n, catalog["models"][n], p) + (", running" if (n, p) in active else "") for n, p in found
-    ]
+    wheres = [_where(catalog, n, p) + (", running" if (n, p) in active else "") for n, p in found]
     names, width = max(len(name) for name in models), max(map(len, wheres))
     rows = [
         f"{name:{names}}  {where:{width}}  {models[name]}".rstrip()
@@ -126,10 +123,9 @@ def which_model(
     return None if row is None else found[row]
 
 
-def _where(name: str, model: dict[str, Any], place: str) -> str:
-    if place == "ec2" and "serve" in model:
-        return f"ec2, {ec2.price(name, model['serve'])}"
-    return place
+def _where(catalog: dict[str, Any], name: str, place: str) -> str:
+    cost = price(catalog, name, place)
+    return f"{place}, {cost}" if cost else place
 
 
 def pick(title: str, options: list[str], at: int = 0) -> int | None:
