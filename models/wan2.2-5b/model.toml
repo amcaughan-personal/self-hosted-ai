@@ -1,4 +1,5 @@
 # A smaller one, for quicker tries. It can also start from a picture (--from).
+alias = "wan-small"
 about = "about 5 minutes each; can start from a picture"
 makes = "video"
 default = true

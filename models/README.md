@@ -20,6 +20,8 @@ Git has no copy of a hidden one, and `git clean -x` deletes it, so back it up.
 
 ## `model.toml`
 
+- `alias`: a shorter name, such as `wan-big`. It works wherever the full name does, and is what lists and the
+  menu show. Saved copies and output folders keep the full name.
 - `about`: a few words to choose it by.
 - `makes`: `images`, `speech`, `video` or `transcripts`, if it doesn't write text.
 - `default`: `true` for the one to use when `--model` isn't given. One for each thing that models make.

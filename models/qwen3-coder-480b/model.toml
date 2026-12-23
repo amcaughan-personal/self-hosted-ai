@@ -1,3 +1,4 @@
+alias = "qwen-coder"
 about = "made for code"
 context = 128000
 

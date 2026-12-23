@@ -1,4 +1,5 @@
 # Large open models, for real coding work: too big to run at home, but any host can serve them.
+alias = "kimi"
 about = "the most capable"
 context = 128000
 

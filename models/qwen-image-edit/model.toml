@@ -1,4 +1,5 @@
 # Changes a picture: ai image "<what to change>" --from <picture>
+alias = "qwen-edit"
 about = "changes only what you ask for"
 makes = "images"
 does = ["change"]

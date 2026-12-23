@@ -34,8 +34,21 @@ def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
         file.parent.name: {"folder": file.parent} | tomllib.loads(file.read_text())
         for file in folder.glob("models/*/model.toml")
     }
+    taken = [*models, *(model["alias"] for model in models.values() if "alias" in model)]
+    if twice := {name for name in taken if taken.count(name) > 1}:
+        raise ValueError(f"more than one model is called {' and '.join(sorted(twice))}")
     order = sorted(models, key=lambda name: (not models[name].get("default"), name))
     return catalog | {"models": {name: models[name] for name in order}}
+
+
+def full_name(catalog: dict[str, Any], name: str) -> str:
+    """A model's own name, that of its folder, from its alias. Any other name stays as it is."""
+    return next((full for full, model in catalog["models"].items() if model.get("alias") == name), name)
+
+
+def short_name(catalog: dict[str, Any], model: str) -> str:
+    """What to call a model: its alias, if it has one."""
+    return catalog["models"].get(model, {}).get("alias", model)
 
 
 def makes(catalog: dict[str, Any], model: str) -> str:

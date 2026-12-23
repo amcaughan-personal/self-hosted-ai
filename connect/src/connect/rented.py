@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any, NamedTuple, Protocol
 from urllib.parse import urlsplit
 
-from connect.catalog import served
+from connect.catalog import full_name, served
 from connect.place import ask, example, run_agent
 from connect.serving import serving
 
@@ -154,7 +154,7 @@ class Rented(ABC):
         try:
             match args.command:
                 case "up":
-                    return self._up(catalog, args.model, args.hours, agent)
+                    return self._up(catalog, full_name(catalog, args.model), args.hours, agent)
                 case "connect":
                     return self._connect(catalog, self._need_machines()[0], agent)
                 case "extend":

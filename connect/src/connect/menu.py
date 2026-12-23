@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from connect.actions import ACTIONS, can
-from connect.catalog import makes
+from connect.catalog import makes, short_name
 from connect.where import places, price, running
 
 Place = tuple[str, str]  # a model, and the backend it's on
@@ -43,7 +43,7 @@ def choose(catalog: dict[str, Any], output: Path) -> list[str]:
         if makes(catalog, found[0]) in [kind[0] for kind in KINDS]
     ]
     titles = [title for _, title, _ in kinds]
-    titles += [f"Carry on with {name}, running on {place}" for name, place in active]
+    titles += [f"Carry on with {short_name(catalog, name)}, running on {place}" for name, place in active]
     at = len(kinds) if active else 0
     try:
         while (at := pick("What would you like to do?", titles, at)) is not None:
@@ -86,7 +86,7 @@ def _make(
     if not prompt:
         return None
     given = ["--like" if kind == "speech" else "--from", str(start), "--how", action.name] if start else []
-    place = ["--model", found[0], "--on", found[1]]
+    place = ["--model", short_name(catalog, found[0]), "--on", found[1]]
     print(
         f"The same without the menu:\n  ai {shlex.join([command, prompt, *given, *place])}\n", file=sys.stderr
     )
@@ -118,9 +118,9 @@ def which_model(
     ]
     found.sort(key=lambda each: each not in active)  # what's running needs no waiting
     wheres = [_where(catalog, n, p) + (", running" if (n, p) in active else "") for n, p in found]
-    names, width = max(len(name) for name in models), max(map(len, wheres))
+    names, width = max(len(short_name(catalog, n)) for n in models), max(map(len, wheres))
     rows = [
-        f"{name:{names}}  {where:{width}}  {models[name]}".rstrip()
+        f"{short_name(catalog, name):{names}}  {where:{width}}  {models[name]}".rstrip()
         for (name, _), where in zip(found, wheres, strict=True)
     ]
     row = pick("Which model?", rows) if len(rows) > 1 else 0

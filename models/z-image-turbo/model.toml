@@ -1,4 +1,5 @@
 # Makes pictures: ai image
+alias = "z-image"
 about = "quick; can also redraw a picture in another style"
 makes = "images"
 default = true

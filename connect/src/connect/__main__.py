@@ -15,7 +15,7 @@ from typing import Any, NoReturn
 from connect import image, menu, speech, storage, video, writer
 from connect.actions import NAMES, Action, can, choose
 from connect.agents import launch
-from connect.catalog import Connection, load_catalog, makes, served
+from connect.catalog import Connection, full_name, load_catalog, makes, served, short_name
 from connect.drill import connections, drill, find_tasks
 from connect.serving import serving
 from connect.session import Session
@@ -43,7 +43,8 @@ Usage:
   ai help          show this
 
 Options:
-  --model <name>   which model (default: one that's running, if it makes this kind of thing)
+  --model <name>   which model, by its short or full name (default: one that's running, if it makes
+                   this kind of thing)
   --on <backend>   where to run it (default: the first backend listed for the model). If that's ec2
                    or local and it isn't running there, this offers to start it
 
@@ -123,7 +124,10 @@ def main() -> None:
     path, own = REPO, Path.home() / ".config/ai/config.toml"
     if "AI_CONFIG" in os.environ:
         path, own = Path(os.environ["AI_CONFIG"]), None
-    catalog = load_catalog(path, own)
+    try:
+        catalog = load_catalog(path, own)
+    except ValueError as error:
+        sys.exit(f"ai: {error}")
     output = Path(catalog.get("output", "~/ai-output")).expanduser()
     if sys.argv[1:] in (["menu"], ["--menu"]):
         try:
@@ -138,6 +142,7 @@ def main() -> None:
     parser.add_argument("--model")
     parser.add_argument("--on")
     args, command = parser.parse_known_args()
+    args.model = args.model and full_name(catalog, args.model)
 
     if not command or command[0] in ("help", "-h", "--help"):
         lists = {"models": _models(catalog), "backends": _backends(catalog)}
@@ -222,7 +227,10 @@ def _image(
     connection = _maker(catalog, action, model, backend, ["image", *arguments], args.set)
     folder = args.out or output / connection.model
     what = "a picture" if args.count == 1 else f"{args.count} pictures"
-    print(f"Making {what} with {connection.model} on {connection.backend}...", file=sys.stderr)
+    print(
+        f"Making {what} with {short_name(catalog, connection.model)} on {connection.backend}...",
+        file=sys.stderr,
+    )
     return _show(
         image.make(connection, args.prompt, folder, args.start, args.size, args.count, args.seed), folder
     )
@@ -245,7 +253,10 @@ def _speech(
     folder = args.out or output / connection.model
     parts = len(speech.pieces(text))
     long = f", in {parts} parts" if parts > 1 else ""
-    print(f"Speaking with {connection.model} on {connection.backend}{long}...", file=sys.stderr)
+    print(
+        f"Speaking with {short_name(catalog, connection.model)} on {connection.backend}{long}...",
+        file=sys.stderr,
+    )
     made = speech.make(connection, text, folder, args.voice, args.like, args.count, args.seed)
     return _show(made, folder, lambda path: f", plays for {speech.seconds(path):.0f} s")
 
@@ -276,7 +287,10 @@ def _video(
     folder = args.out or output / connection.model
     what = "a video" if args.count == 1 else f"{args.count} videos"
     how = ", ".join(f"{settings[n]}{unit}" for n, unit in (("seconds", " s"), ("size", "")) if n in settings)
-    print(f"Making {what} with {connection.model} on {connection.backend}, {how}...", file=sys.stderr)
+    print(
+        f"Making {what} with {short_name(catalog, connection.model)} on {connection.backend}, {how}...",
+        file=sys.stderr,
+    )
     print(f"  {can(catalog, model)[action.name] or 'Each can take several minutes'}", file=sys.stderr)
     return _show(
         video.make(connection, args.prompt, folder, args.start, args.count, args.seed, args.plan), folder
@@ -295,7 +309,9 @@ def _transcribe(
     args = parser.parse_args(arguments)
     model, backend, action = choose(catalog, "transcripts", model, backend, args.recording)
     connection = _maker(catalog, action, model, backend, ["transcribe", *arguments], [])
-    print(f"Listening with {connection.model} on {connection.backend}...", file=sys.stderr)
+    print(
+        f"Listening with {short_name(catalog, connection.model)} on {connection.backend}...", file=sys.stderr
+    )
     print(
         "  Without a GPU, that's about half as long as the recording, and at least 20 seconds",
         file=sys.stderr,
@@ -309,7 +325,10 @@ def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, s
     how = entry["writer"]
     connection = resolve(catalog, how["model"], how["backend"])
     rules = (entry["folder"] / how["rules"]).read_text()
-    print(f"Planning the scene with {connection.model} on {connection.backend}...", file=sys.stderr)
+    print(
+        f"Planning the scene with {short_name(catalog, connection.model)} on {connection.backend}...",
+        file=sys.stderr,
+    )
     return writer.write(connection, how, rules, idea, seconds or entry["settings"]["seconds"], start)
 
 
@@ -441,12 +460,12 @@ def _drill(catalog: dict[str, Any], model: str | None, backend: str | None, argu
 
 
 def _models(catalog: dict[str, Any]) -> str:
-    width = max(len(name) for name in catalog["models"])
+    width = max(len(short_name(catalog, name)) for name in catalog["models"])
     lines = []
     for name, model in catalog["models"].items():
         costs = {place: price(catalog, name, place) for place in places(catalog, name)}
         found = [f"{place} ({cost})" if cost else place for place, cost in costs.items()]
-        line = f"  {name:{width}} {', '.join(found)}"
+        line = f"  {short_name(catalog, name):{width}} {', '.join(found)}"
         made = {
             "images": "  makes pictures",
             "speech": "  speaks",
@@ -454,7 +473,8 @@ def _models(catalog: dict[str, Any]) -> str:
             "transcripts": "  writes down speech",
         }.get(makes(catalog, name), "")
         about = f": {model['about']}" if "about" in model else ""
-        lines.append((line + (made + about if made else about.replace(": ", "  ", 1))).rstrip())
+        line += made + about if made else about.replace(": ", "  ", 1)
+        lines.append(line.rstrip() + (f"  [{name}]" if "alias" in model else ""))
     return "\n".join(lines)
 
 
