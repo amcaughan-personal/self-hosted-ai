@@ -65,6 +65,7 @@ def ec2(tmp_path):
     catalog = yaml.safe_load((REPO / "models.yaml").read_text())
     catalog["backends"]["ec2"]["base_url"] = "http://localhost:1/v1"  # nothing answers there
     (tmp_path / "models.yaml").write_text(yaml.safe_dump(catalog))
+    shutil.copytree(REPO / "servers", tmp_path / "servers")
 
     def run(*args, script=(AI, "ec2"), **env):
         return subprocess.run(
@@ -190,7 +191,7 @@ def test_up_can_start_an_agent_on_the_model(ec2, server, tmp_path):
     assert (tmp_path / "type").read_text() == "g6e.xlarge\n"
     boot = (tmp_path / "user-data").read_text()
     assert "model=qwen3.8-27b bucket=self-hosted-ai-models-123456789012" in boot
-    assert "--tool-call-parser qwen3_coder" in boot
+    assert "--served-model-name qwen3.8-27b" in boot
     assert len(boot) < 16_000  # AWS's limit
     assert subprocess.run(["bash", "-n", tmp_path / "user-data"], check=False).returncode == 0
     assert (tmp_path / "machine").exists()  # closing the agent leaves it running
@@ -306,6 +307,7 @@ def test_a_model_that_no_machine_can_run_is_refused(ec2, tmp_path):
     catalog = yaml.safe_load((tmp_path / "models.yaml").read_text())
     catalog["models"]["huge"] = {"source": "a/b@c", "serve": {"gpu_memory": 999}}
     (tmp_path / "models.yaml").write_text(yaml.safe_dump(catalog))
+    shutil.copytree(tmp_path / "servers/gpt-oss-20b", tmp_path / "servers/huge")
     assert "needs a bigger machine" in ec2("up", "huge").stderr
     assert "doesn't say how to serve 'gpt-9'" in ec2("up", "gpt-9").stderr
     assert calls(tmp_path) == ""

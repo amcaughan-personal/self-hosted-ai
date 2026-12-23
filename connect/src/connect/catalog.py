@@ -22,22 +22,28 @@ class Connection:
     backend: str
     base_url: str
     model_id: str  # what the backend calls it
-    context: int  # tokens; 0 for a model that makes images
+    context: int  # tokens; 0 for a model that makes images or speech
     api_key: str = field(repr=False)
-    settings: dict[str, Any] = field(default_factory=dict)  # sent with every request for an image
+    settings: dict[str, Any] = field(default_factory=dict)  # sent with every request for an image or speech
+    voice: str = ""  # how to put a description of the voice in the text, for a model that needs that
 
 
 def load_catalog(path: Path, own: Path | None = None) -> dict[str, Any]:
     """What's in models.yaml, plus the user's own file of the same format, if there is one."""
-    catalog = yaml.safe_load(path.read_text())
-    if own and own.is_file():
-        for part, entries in (yaml.safe_load(own.read_text()) or {}).items():
+    catalog: dict[str, Any] = {}
+    for file in [path, own] if own and own.is_file() else [path]:
+        parts = yaml.safe_load(file.read_text()) or {}
+        for name, model in parts.get("models", {}).items():
+            if "serve" in model:
+                model["server"] = file.parent / "servers" / name  # the folder with its Dockerfile
+        for part, entries in parts.items():
             catalog[part] = catalog.get(part, {}) | entries if isinstance(entries, dict) else entries
     return catalog
 
 
-def makes_images(catalog: dict[str, Any], model: str) -> bool:
-    return catalog["models"].get(model, {}).get("makes") == "images"
+def makes(catalog: dict[str, Any], model: str) -> str:
+    """What a model makes: text, images or speech."""
+    return catalog["models"].get(model, {}).get("makes", "text")
 
 
 def places(catalog: dict[str, Any], model: str) -> dict[str, str]:
@@ -96,6 +102,7 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
         context=min(context, entry.get("context", context)),
         api_key=_key(backend, entry.get("key")),
         settings=models[model].get("settings", {}),
+        voice=models[model].get("voice", ""),
     )
 
 

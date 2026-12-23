@@ -95,6 +95,18 @@ output: ~/Pictures/ai
 
 When you're finished, `ai ec2 down`, as above.
 
+### Make speech
+
+```bash
+ai speech "Good morning. The kettle is on."
+ai speech "All hands on deck!" --voice "an old sailor, gruff and slow"
+ai speech --file story.txt --like ~/ai-output/voxcpm2/all-hands-on-deck-7.wav
+```
+
+It offers to rent a machine if one isn't running. `--voice` describes a voice, and gives a slightly
+different one each time. When you like one, keep using it by giving its file to `--like`. The files
+go in `~/ai-output` and hold what made them, as with pictures.
+
 ### If something goes wrong
 
 | What you see | What to do |
@@ -122,10 +134,13 @@ Each part knows only the contract with the next, so any of them can be replaced:
   command works: `ai <command> --model <name>`. One with its own configuration format (OpenCode)
   has a small adapter in `connect/src/connect/agents.py`, the only place that knows the format.
 - **`models.yaml`** says which backends exist, and everything about each model: what each backend
-  calls it and, for one we can run ourselves, the container that serves it. Agents and tasks never
-  name a backend.
+  calls it and, for one we can run ourselves, where it comes from and the GPU it needs. Agents and
+  tasks never name a backend.
+- **`servers/<model>/Dockerfile`** is the server for a model we run ourselves: its version, options, and
+  anything else it needs. The machine that runs the model builds it.
 - **A backend** is any server that speaks the OpenAI chat API, the one protocol nearly everything
-  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures, it's OpenAI's image API.)
+  offers: Bedrock, most companies' APIs, Ollama, vLLM. (For pictures and speech, it's
+  OpenAI's APIs for those.)
   There is no gateway in between to run or secure.
 - **What builds up over time is plain files in git:** tasks here; skills in
   [dev-environment](https://github.com/amcaughan-personal/dev-environment), which OpenCode and
@@ -160,6 +175,7 @@ ai ec2 up qwen3.8-27b -- opencode
 | Model | Machine | About |
 |---|---|---|
 | `gpt-oss-20b` | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
+| `voxcpm2` (speech) | `g6.xlarge`, 24 GB GPU | $0.80 an hour |
 | `qwen3.8-27b` | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
 | `qwen4-35b` | `g6e.2xlarge`, 48 GB GPU | $2.24 an hour |
 | `z-image-turbo` (pictures) | `g6e.xlarge`, 48 GB GPU | $1.86 an hour |
@@ -226,17 +242,20 @@ it isn't fully compatible with the protocol. Claude isn't listed because this AW
 it on Bedrock yet.
 
 **A model or backend that's only for you** goes in `~/.config/ai/config.yaml`, in the same format.
-`ai` adds it to the ones here, and yours wins if both use the same name.
+`ai` adds it to the ones here, and yours wins if both use the same name. Its Dockerfile goes in
+`~/.config/ai/servers/<model>/`.
 
 **A model for the rented GPU** also needs, in the same entry:
 
 1. Its `source`, at an exact version.
 2. Under `serve`, the GPU memory it needs. `ai ec2` picks the cheapest machine that has it.
-3. Also under `serve`, the options its makers give for vLLM. Read their page rather than copying
-   another model's options. If it needs another server image, check what command that image starts.
+3. A `servers/<model>/Dockerfile`: a server at an exact version, its command as `ENTRYPOINT`, and the
+   options its makers give as `CMD`. Read their page rather than copying another model's options.
+   The model's place goes between the two. Run it as the image's `vllm` user, not root. Other files
+   in the folder can be copied in.
 
 Then start it once for real: `ai ec2 up <model>`, then `ai drill --model <model> --on ec2`, or
-`ai image` if it makes pictures. The tests here can't tell whether a model starts.
+`ai image` or `ai speech` if it makes those. The tests here can't tell whether a model starts.
 
 If you change the machine itself (`infra/terragrunt/modules/gpu-machine`), also ask AWS whether it
 would accept it, which is free: `aws ec2 run-instances --dry-run` with the launch template and a

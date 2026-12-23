@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154
 # What a rented GPU machine runs when it first starts, as root. `ai ec2` sends it, after setting
-# $model and $bucket and saving vllm.sh and serving.sh (what `ai serving` said) in /opt. Its output is in
+# $model and $bucket and saving vllm.sh and serving.sh (from `ai serving`) in /opt. Its output is in
 # /var/log/cloud-init-output.log.
 
 # First, so that it runs whatever goes wrong below: delete the machine once the model has done no

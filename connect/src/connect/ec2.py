@@ -504,7 +504,8 @@ def _wait_until_ready(tunnel: Tunnel, address: str) -> None:
             if stage and stage != shown:
                 print(f"{datetime.now():%H:%M} {stage}", flush=True)
                 shown = stage
-            if stage.startswith("FAILED"):
+            # Not on the first look: it may have been fixed since, and the tunnel is only just opening.
+            if stage.startswith("FAILED") and checks:
                 raise Ec2Error("the model didn't start. To look: ai ec2 shell. To delete it: ai ec2 down")
             unreachable += stage == "model ready"
             if unreachable == 5:

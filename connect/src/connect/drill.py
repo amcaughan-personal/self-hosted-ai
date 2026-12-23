@@ -29,7 +29,7 @@ from typing import Any
 import yaml
 
 from connect.agents import launch_task
-from connect.catalog import Connection, makes_images, places, resolve
+from connect.catalog import Connection, makes, places, resolve
 
 
 @dataclass(frozen=True)
@@ -55,9 +55,9 @@ def connections(
     """Every model and backend that match and answer, and why the others were skipped."""
     ready, skipped = [], []
     for name in [model] if model else catalog["models"]:
-        if makes_images(catalog, name):
+        if (made := makes(catalog, name)) != "text":
             if model:
-                skipped.append(f"{name}: it makes images, so it can't do the drill's tasks")
+                skipped.append(f"{name}: it makes {made}, so it can't do the drill's tasks")
             continue
         found = places(catalog, name) if name in catalog["models"] else {}
         for place in [backend] if backend else found or [None]:
