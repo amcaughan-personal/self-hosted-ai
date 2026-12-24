@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from connect import lora
+from connect import lora, storage
 from connect.catalog import makes, short_name
 from connect.picker import pick
 from connect.place import Up
@@ -58,6 +58,8 @@ def choose(catalog: dict[str, Any], up: list[tuple[str, Up]], title: str) -> lis
     if up:
         names = " and ".join(short_name(catalog, each.model) for _, each in up)
         rows.append((f"Stop {names}", "ai stop", lambda: ["stop"]))
+    if catalog.get("storage") and storage.everything(catalog):
+        rows.append(("Back something up", "ai backup", lambda: _back_up(catalog)))
     rows.append(("Check backups", "ai backups", lambda: ["backups"]))
     rows.append(("Help", "ai help", lambda: ["help"]))
     at: int | None = 0
@@ -111,6 +113,20 @@ def _teach(catalog: dict[str, Any], models: list[str]) -> list[str] | None:
         if re.fullmatch(r"\w[\w-]*", name) and name not in lora.names(catalog, models[row]):
             return ["train", short_name(catalog, models[row]), name, str(folder)]
         print("It has to be one word that isn't used yet", file=sys.stderr)
+    return None
+
+
+def _back_up(catalog: dict[str, Any]) -> list[str] | None:
+    """What to save, and where. `ai backup` then says what it costs, and asks. None to go back."""
+    names = storage.everything(catalog)
+    shown = ["/".join([short_name(catalog, model), *lora]) for model, *lora in (n.split("/") for n in names)]
+    rows = [(name, "LoRA" if "/" in name else "model and server") for name in shown]
+    at: int | None = 0
+    while (at := pick("What should be saved?", [("Everything that isn't yet", ""), *rows], at)) is not None:
+        where = [(name, entry["at"]) for name, entry in catalog["storage"].items()]
+        usual = ("Where config.toml says", "[backup]")
+        if (to := pick("Where to?", [usual, *where])) is not None:
+            return ["backup", shown[at - 1] if at else "--all", *(["--to", where[to - 1][0]] if to else [])]
     return None
 
 

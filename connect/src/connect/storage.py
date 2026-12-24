@@ -5,7 +5,10 @@ originals disappear. config.toml says where they can be, as `storage`. In each s
     loras/<model>/<name>/     the same for a LoRA
     servers/<model>.tar.zst   its server: a Docker image. servers/<model>.json says which build it is
 
-servers/save.py writes them, and servers/storage.sh finds them again when a model starts."""
+servers/save.py writes them, and servers/storage.sh finds them again when a model starts. `[backup]` in
+config.toml says which storage each goes to.
+
+A storage can also be where a LoRA comes from: its `source` is then <storage>:<path>."""
 
 import argparse
 import hashlib
@@ -17,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -25,20 +29,27 @@ from urllib.parse import urlsplit
 from connect import saver
 from connect.catalog import full_name, output_folder
 from connect.ec2 import account, aws, find_saver
+from connect.place import ask
 from connect.rented import RentError
 from connect.serving import SERVERS, serving
 
 OWN = "sha256:"  # how the version of a LoRA of our own begins, which has no commit
+CACHE = Path.home() / ".cache/self-hosted-ai/loras"
+PRICE = 0.023  # dollars a month for each GB at Amazon, unless it's frozen (us-east-2, December 2026)
+PARTS = ("model", "server")
+SERVER = 10e9  # about how big a server is
 EXAMPLES = """\
 examples:
-  ai backup qwen4-35b --to s3                    the model and its server
+  ai backup qwen4-35b                            the model and its server, to where [backup] says
+  ai backup --all                                everything that isn't there yet. It says what it costs first
   ai backup qwen4-35b --to drive --only server   just one of them
   ai backup deepseek-v4.1-flash --to s3 --frozen
   ai backup z-image/pixel-art --to s3            one of its LoRAs
   ai backup z-image/ink --from s3                bring back one that you trained
 
-config.toml lists the storages, and how to add one. For one at Amazon, this rents a small machine that
-does the copying (about $0.25 an hour) and deletes itself. For any other, this computer does it.
+config.toml lists the storages, how to add one, and what goes in each ([backup]). For one at Amazon, this
+rents a small machine that does the copying (about $0.25 an hour) and deletes itself. For any other, this
+computer does it.
 """
 
 
@@ -49,8 +60,7 @@ class Job(NamedTuple):
     source: str = ""  # of the model, or nothing if this is its server
     serving: str = ""  # how to build its server, from serving.py
     build: str = ""  # and which build that is
-    own: Path | None = None  # a LoRA that's only here: its file
-    begin: str = ""  # and what a prompt for it starts with
+    own: dict[str, Any] | None = None  # a LoRA that isn't published: what its lora.toml says
 
     @property
     def image(self) -> str:
@@ -135,6 +145,42 @@ class Storage:
     def _address(self, path: str) -> str:
         return f"s3://{self.bucket}/{self.prefix}{path}"
 
+    def stamp(self, path: str) -> str:
+        """Something that changes when a file in a bucket does."""
+        head = ("s3api", "head-object", "--bucket", self.bucket, "--key", f"{self.prefix}{path}")
+        return re.sub(r"\W", "", self._aws(*head, "--query", "ETag", "--output", "text"))
+
+    def get(self, path: str, file: Path) -> None:
+        """Copy one file in a bucket to this computer. Only a whole one gets its name."""
+        file.parent.mkdir(parents=True, exist_ok=True)
+        part = file.with_name(f"{file.name}.unfinished")
+        self._aws("s3", "cp", "--only-show-errors", self._address(path), str(part))
+        part.replace(file)
+
+
+def locate(catalog: dict[str, Any], name: str, entry: dict[str, Any]) -> Path:
+    """The file of a LoRA that isn't published: beside its lora.toml, elsewhere here, or in a storage.
+    One in a bucket is copied here once, until it changes. With a `sha256`, it can't be any other file."""
+    source, wanted = entry["source"], entry.get("sha256", "")
+    place, colon, path = source.partition(":")
+    storage = None
+    if colon:
+        if place not in catalog.get("storage", {}):
+            have = ", ".join(["huggingface", *catalog.get("storage", {})])
+            raise ValueError(f"the LoRA {name} is in {place!r}, which isn't a storage here (there's: {have})")
+        storage = Storage(place, catalog["storage"][place])
+    if storage and not storage.is_folder:
+        file = CACHE / name / (wanted[:16] or storage.stamp(path)) / Path(path).name
+        if not file.is_file():
+            storage.get(path, file)
+    else:
+        file = Path(storage.at) / path if storage else entry["folder"] / Path(source).expanduser()
+    if not file.is_file():
+        raise ValueError(f"the LoRA {name} should be at {file}, but it isn't there")
+    if wanted and _checksum(file) != f"{OWN}{wanted}":
+        raise ValueError(f"the LoRA {name} isn't the file that its sha256 is for: {file}")
+    return file
+
 
 def is_published(source: str) -> bool:
     """Is it `<maker>/<name>@<commit>` at Hugging Face, and not a file on this computer?"""
@@ -167,10 +213,9 @@ def _job(catalog: dict[str, Any], name: str, part: str) -> Job | None:
         where, source = f"loras/{model}/{lora}", entry["source"]
         if is_published(source):
             return Job(where, source=source)
-        file = entry["folder"] / Path(source).expanduser()
-        if not file.is_file():
-            raise ValueError(f"the LoRA {model}/{lora} should be at {file}, but it isn't there")
-        return Job(where, source=_checksum(file), own=file, begin=entry.get("begin", ""))
+        known = entry.get("sha256")
+        version = f"{OWN}{known}" if known else _checksum(locate(catalog, f"{model}/{lora}", entry))
+        return Job(where, source=version, own=entry)
     run = catalog["models"].get(name, {}).get("run", {})
     archive = catalog.get("archive", {})
     if "source" not in run and name not in archive:
@@ -194,19 +239,18 @@ def _checksum(file: Path) -> str:
         return f"{OWN}{hashlib.file_digest(content, 'sha256').hexdigest()}"
 
 
-def _save_own(storage: Storage, job: Job) -> None:
+def _save_own(catalog: dict[str, Any], storage: Storage, job: Job) -> None:
     """The version of a LoRA that's in use, and what's needed to use it. SAVED.json is last, as in save.py."""
-    size = job.own.stat().st_size
+    file = locate(catalog, job.model.removeprefix("loras/"), job.own)
+    size = file.stat().st_size
     print(f"Copying {job.model} to {storage.name} ({size / 1e6:.0f} MB)...", flush=True)
     with tempfile.TemporaryDirectory() as folder:
         about, listing = Path(folder) / "lora.toml", Path(folder) / "SAVED.json"
-        about.write_text(
-            f"source = {json.dumps(job.own.name)}\nbegin = {json.dumps(job.begin, ensure_ascii=False)}\n"
-        )
+        begin = json.dumps(job.own.get("begin", ""), ensure_ascii=False)
+        about.write_text(f"source = {json.dumps(file.name)}\nbegin = {begin}\n")
         listing.write_text(json.dumps({"source": job.source, "bytes": size}))
-        storage.put(job.own, f"{job.model}/{job.own.name}")
-        for file in (about, listing):
-            storage.put(file, f"{job.model}/{file.name}")
+        for each in (file, about, listing):
+            storage.put(each, f"{job.model}/{each.name}")
     print(f"Saved {job.model}.")
 
 
@@ -238,40 +282,40 @@ def save(catalog: dict[str, Any], arguments: list[str]) -> int:
         prog="ai backup", epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     places = catalog.get("storage", {})
-    parser.add_argument("models", nargs="+", metavar="model")
-    which = parser.add_mutually_exclusive_group(required=True)
-    which.add_argument("--to", choices=places, help="which storage to copy to")
+    parser.add_argument("models", nargs="*", metavar="model")
+    parser.add_argument("--all", action="store_true", help="every model here, and every LoRA")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--to", choices=places, help="which storage to copy to (default: what [backup] says)")
     which.add_argument("--from", dest="back", choices=places, help="bring back a LoRA that you trained")
     parser.add_argument("--only", choices=["model", "server"], help="default: both")
     parser.add_argument("--frozen", action="store_true", help="at Amazon: far cheaper, but slow to get back")
     args = parser.parse_args(arguments)
+    if bool(args.models) == args.all or (args.all and args.back):
+        parser.error("which model? Or --all")
     try:
-        chosen = args.to or args.back
-        storage = Storage(chosen, places[chosen])
         if args.back:
             for name in args.models:
-                _get_own(catalog, storage, name)
+                _get_own(catalog, Storage(args.back, places[args.back]), name)
             return 0
-        if args.frozen and not storage.at_amazon:
-            raise ValueError(f"only a storage at Amazon can freeze copies, and {storage.name} isn't")
-        jobs = []
-        for name in dict.fromkeys(full_name(catalog, model) for model in args.models):
-            found = [_job(catalog, name, part) for part in [args.only] if part] or [
-                _job(catalog, name, part) for part in ("model", "server")
-            ]
-            if not any(found):
-                raise ValueError(f"{name} has no {args.only} of its own to save")
-            jobs += [job for job in found if job and _is_needed(storage, job)]
-        for job in jobs:
-            if job.own:  # it's small, and only here
-                _save_own(storage, job)
-        jobs = [job for job in jobs if not job.own]
-        if not jobs:
-            return 0
-        if storage.at_amazon:
-            saver.rent([(job, job.command(storage)) for job in jobs], storage, args.frozen)
-            return 0
-        return _save_here(storage, jobs)
+        names = everything(catalog) if args.all else [_whole_name(catalog, model) for model in args.models]
+        jobs = _jobs(catalog, dict.fromkeys(names), args)
+        if args.frozen and (other := [storage.name for storage, _ in jobs if not storage.at_amazon]):
+            raise ValueError(f"only a storage at Amazon can freeze copies, and {other[0]} isn't")
+        needed = [
+            (storage, [job for job in found if _is_needed(storage, job, args.all)]) for storage, found in jobs
+        ]
+        needed = [(storage, found) for storage, found in needed if found]
+        if args.all and not needed:
+            print("Everything is saved where [backup] says.")
+        # Naming one in a script is agreeing to it. A person is asked, if it costs something.
+        rents = any(storage.at_amazon and not job.own for storage, found in needed for job in found)
+        if (
+            needed
+            and (args.all or (rents and sys.stdin.isatty()))
+            and not _agreed(catalog, needed, args.frozen)
+        ):
+            return 1
+        return max([_save_in(catalog, storage, found, args) for storage, found in needed], default=0)
     except (ValueError, RuntimeError) as error:
         print(f"ai backup: {error}", file=sys.stderr)
         return 1
@@ -279,20 +323,138 @@ def save(catalog: dict[str, Any], arguments: list[str]) -> int:
         return 130
 
 
-def _is_needed(storage: Storage, job: Job) -> bool:
+def everything(catalog: dict[str, Any]) -> list[str]:
+    """What there is to save: each model that we run, and each LoRA."""
+    models = [name for name, entry in catalog["models"].items() if "source" in entry.get("run", {})]
+    return models + [
+        f"{n}/{lora}" for n, entry in catalog["models"].items() for lora in entry.get("loras", {})
+    ]
+
+
+def goes_to(catalog: dict[str, Any], name: str, part: str) -> list[str]:
+    """The storages that [backup] gives a model, its server or a LoRA. Its own line beats its kind's."""
+    known = {"models", "servers", "loras", *everything(catalog), *catalog.get("archive", {})}
+    wanted = {_whole_name(catalog, key): value for key, value in catalog.get("backup", {}).items()}
+    if unknown := wanted.keys() - known:
+        raise ValueError(f"[backup] has {', '.join(sorted(unknown))}, which isn't a model or a LoRA here")
+    kind = "loras" if "/" in name else f"{part}s"
+    found = wanted.get(name, wanted.get(kind, []))
+    found = [found] if isinstance(found, str) else found
+    if unknown := set(found) - catalog.get("storage", {}).keys():
+        raise ValueError(f"[backup] has {', '.join(sorted(unknown))}, which isn't a storage in config.toml")
+    model, _, lora = name.partition("/")
+    source = catalog["models"][model]["loras"][lora]["source"] if lora else ""
+    return [storage for storage in found if not source.startswith(f"{storage}:")]  # it's there already
+
+
+def _jobs(
+    catalog: dict[str, Any], names: Iterable[str], args: argparse.Namespace
+) -> list[tuple[Storage, list[Job]]]:
+    """What to save in each storage. What can't be saved is an error, but doesn't stop the rest of --all."""
+    found: dict[str, list[Job]] = {}
+    for name in names:
+        try:
+            jobs = {part: _job(catalog, name, part) for part in ([args.only] if args.only else PARTS)}
+        except ValueError as error:
+            if not args.all:
+                raise
+            print(f"Skipped: {error}", file=sys.stderr)
+            continue
+        if not args.all and not any(jobs.values()):
+            raise ValueError(f"{name} has no {args.only} of its own to save")
+        for part, job in jobs.items():
+            if not job:
+                continue
+            where = [args.to] if args.to else goes_to(catalog, name, part)
+            if not where and not args.all:
+                raise ValueError(f"nothing under [backup] says where to save {name}. Add --to <storage>")
+            for place in where:
+                found.setdefault(place, []).append(job)
+    storages = [(Storage(place, catalog["storage"][place]), jobs) for place, jobs in found.items()]
+    for storage, _ in storages:
+        if storage.is_folder and not Path(storage.at).is_dir():  # or it would fill the disk under a drive
+            raise ValueError(f"{storage.name} isn't there: plug it in, or make the folder {storage.at}")
+    return storages
+
+
+def _whole_name(catalog: dict[str, Any], name: str) -> str:
+    """<model> or <model>/<LoRA>, with the model's full name."""
+    model, slash, lora = name.removeprefix("loras/").partition("/")
+    return f"{full_name(catalog, model)}{slash}{lora}"
+
+
+def _agreed(catalog: dict[str, Any], needed: list[tuple[Storage, list[Job]]], frozen: bool) -> bool:
+    """Say how much there is, and what it costs. Only a person can say yes."""
+    for storage, jobs in needed:
+        sizes = [_size(catalog, job) for job in jobs]
+        for job, size in zip(jobs, sizes, strict=True):
+            what = "LoRA" if job.model.startswith("loras/") else "model" if job.source else "server"
+            about = "about " if job.serving else ""
+            print(f"  {job.model:32} {what:7} {f'{about}{size / 1e9:.1f} GB' if size else 'unknown size'}")
+        total = sum(sizes) / 1e9
+        cost = f", about ${total * PRICE:.2f} a month" if storage.at_amazon and not frozen else ""
+        print(f"To {storage.name}: {total:.0f} GB{cost}{', and some of unknown size' if 0 in sizes else ''}")
+        if storage.at_amazon and any(not job.own for job in jobs):
+            print("A small rented machine does the copying, for about $0.25 an hour.")
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        raise ValueError("only a person can agree to that: in a script, name each model")
+    return ask("Go ahead?")
+
+
+def _size(catalog: dict[str, Any], job: Job) -> float:
+    """In bytes, or 0 if that can't be found out."""
+    if job.own:
+        return locate(catalog, job.model.removeprefix("loras/"), job.own).stat().st_size
+    if job.serving:
+        return SERVER
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from save import model_files; "
+    code += "print(sum(file.size for file in model_files(sys.argv[2])))"
+    command = [sys.executable, "-c", code, str(SERVERS), job.source]
+    done = subprocess.run(command, capture_output=True, text=True)
+    return 0 if done.returncode else float(done.stdout.split()[-1])
+
+
+def _save_in(catalog: dict[str, Any], storage: Storage, jobs: list[Job], args: argparse.Namespace) -> int:
+    for job in jobs:
+        if job.own:  # it's small, and may be only here
+            _save_own(catalog, storage, job)
+    jobs = [job for job in jobs if not job.own]
+    if not jobs:
+        return 0
+    if not storage.at_amazon:
+        return _save_here(storage, jobs)
+    later = []
+    while True:
+        try:
+            saver.rent([(job, job.command(storage)) for job in jobs], storage, args.frozen)
+            break
+        except saver.TooMany:
+            if not args.all or len(jobs) == 1:
+                raise
+            later.append(jobs.pop())
+    if later:
+        print(
+            f"That's as many as one machine takes. For the other {len(later)}, run this again when it's done."
+        )
+    return 0
+
+
+def _is_needed(storage: Storage, job: Job, is_part: bool) -> bool:
     """False if it's saved already. A saved server can be made again, so another build is replaced, but a
-    model may be the last copy, so another version of one is an error."""
+    model may be the last copy, so another version of one is an error, or skipped if this is part of --all."""
     if job.source:
         version = storage.read(f"{job.model}/SAVED.json").get("source")
         if version and version != job.source:
-            raise ValueError(
-                f"{storage.name} has another version of {job.model} ({version}). To replace it, first delete"
-                f" {storage.at}/{job.model}"
-            )
+            problem = f"{storage.name} has another version of {job.model} ({version}). To replace it, first"
+            problem += f" delete {storage.at}/{job.model}"
+            if not is_part:
+                raise ValueError(problem)
+            print(f"Skipped: {problem}", file=sys.stderr)
+            return False
         done = bool(version)
     else:
         done = storage.read(f"servers/{job.model}.json").get("build") == job.build
-    if done:
+    if done and not is_part:
         print(f"{storage.name} already has {job.model}'s {'model' if job.source else 'server'}.")
     return not done
 
@@ -314,7 +476,7 @@ def _save_here(storage: Storage, jobs: list[Job]) -> int:
 
 def saved(catalog: dict[str, Any]) -> int:
     """List what each storage has."""
-    problems, kept = [], set()
+    problems, kept, looked = [], set(), set()
     for name, entry in catalog.get("storage", {}).items():
         try:
             storage = Storage(name, entry)
@@ -323,6 +485,7 @@ def saved(catalog: dict[str, Any]) -> int:
             problems.append(f"can't look in {name}: {error}")
             continue
         print(f"{name} ({storage.at})")
+        looked.add(name)
         lists = [path for path in files if path.endswith("/SAVED.json") or _is_server(path)]
         with ThreadPoolExecutor(8) as pool:
             contents = dict(zip(lists, pool.map(storage.read, lists), strict=True))
@@ -339,27 +502,23 @@ def saved(catalog: dict[str, Any]) -> int:
                 is_own = str(content.get("source", "")).startswith(OWN)
                 back = f"not here. To bring it back: ai backup {model.removeprefix('loras/')} --from {name}"
                 notes.append(back if is_own else "no model here uses it")
+            except RentError as error:
+                notes.append(f"can't compare it: {error}")
             else:
                 key = "build" if is_server else "source"
                 if job and content.get(key) == getattr(job, key):
-                    kept.add((model, what))
+                    kept.add((name, model, what))
                 else:
                     notes.append("another version, so it isn't used")
             print(f"  {model:24} {what:7} {', '.join(notes)}")
         if not contents:
             print("  nothing yet")
-    missing = [
-        f"{model} ({' and '.join(parts)})"
-        for model, entry in catalog["models"].items()
-        if "source" in entry.get("run", {})
-        if (parts := [p for p in ("model", "server") if _job(catalog, model, p) and (model, p) not in kept])
-    ]
-    for model, entry in catalog["models"].items():
-        for name in entry.get("loras", {}):
-            if (f"loras/{model}/{name}", "model") not in kept:
-                missing.append(f"{model}/{name} (LoRA)")
-    if missing:
-        print(f"Not saved: {', '.join(missing)}")
+    try:
+        for storage, missing in _missing(catalog, kept).items():
+            if storage in looked:
+                print(f"Not in {storage}: {', '.join(missing)}")
+    except ValueError as error:
+        problems.append(str(error))
     if any(entry["at"].startswith("s3://") for entry in catalog.get("storage", {}).values()):
         try:
             if machine := find_saver():
@@ -369,6 +528,25 @@ def saved(catalog: dict[str, Any]) -> int:
     for problem in problems:
         print(f"ai backups: {problem}", file=sys.stderr)
     return bool(problems)
+
+
+def _missing(catalog: dict[str, Any], kept: set[tuple[str, str, str]]) -> dict[str, list[str]]:
+    """What [backup] says should be in each storage, and isn't."""
+    missing: dict[str, dict[str, list[str]]] = {}
+    for name in everything(catalog):
+        saved_as, kinds = (f"loras/{name}", ["model"]) if "/" in name else (name, PARTS)
+        for part in kinds:
+            if "/" not in name and not _job(catalog, name, part):
+                continue
+            for storage in goes_to(catalog, name, part):
+                if (storage, saved_as, part) not in kept:
+                    missing.setdefault(storage, {}).setdefault(name, []).append(
+                        "LoRA" if "/" in name else part
+                    )
+    return {
+        storage: [f"{name} ({' and '.join(parts)})" for name, parts in found.items()]
+        for storage, found in missing.items()
+    }
 
 
 def _is_server(path: str) -> bool:

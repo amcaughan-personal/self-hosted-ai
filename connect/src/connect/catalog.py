@@ -14,6 +14,7 @@ from connect import options
 # What a model.toml can have. The first line is about choosing it.
 SECTIONS = {"folder", "alias", "about", "makes", "default", "does", "context"}
 SECTIONS |= {"run", "prompt", "options", "hosted", "train"}
+USUAL = "huggingface:"  # where a source is if it doesn't say, so it can be left out
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,9 @@ def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
             raise ValueError(
                 f"models/{name}/model.toml has {', '.join(sorted(unknown))}: see models/README.md"
             )
+        for part in ("run", "train"):
+            if source := model.get(part, {}).get("source"):
+                model[part]["source"] = source.removeprefix(USUAL)
         try:
             options.check(model)
         except ValueError as error:
@@ -57,6 +61,10 @@ def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
             model["loras"] = {
                 file.parent.name: {"folder": file.parent} | tomllib.loads(file.read_text()) for file in files
             }
+            for entry in model["loras"].values():
+                if "source" not in entry:
+                    raise ValueError(f"{entry['folder']}/lora.toml needs a `source`")
+                entry["source"] = entry["source"].removeprefix(USUAL)
     taken = [*models, *(model["alias"] for model in models.values() if "alias" in model)]
     if twice := {name for name in taken if taken.count(name) > 1}:
         raise ValueError(f"more than one model is called {' and '.join(sorted(twice))}")

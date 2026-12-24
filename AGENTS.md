@@ -33,7 +33,7 @@ API, a key, and the model's name there. Some words mean one thing here:
 | A LoRA | `docs/loras.md`, and `models/z-image-turbo/loras/`. No code |
 | Training LoRAs | `training.py`, `[train]` in `model.toml`, and the model's `train/`, a server of its own. Example: `models/z-image-turbo/train` |
 | How LoRAs work | `lora.py`, `servers/incoming.py` (how a server takes files), and `loras` under `[run]` in `model.toml` |
-| Backups | `storage.py`, `saver.py`, `servers/save.py`, `servers/storage.sh` |
+| Backups, and other places that a LoRA can be | `[storage.…]` and `[backup]` in `config.toml`, `storage.py`, `saver.py`, `servers/save.py`, `servers/storage.sh` |
 | What a rented machine does | `servers/ec2-boot.sh`, then `servers/gpu.sh`. `servers/stop-when-idle.sh` deletes it when it isn't used |
 | What it's rented with | `infra/terragrunt/modules/gpu-machine` |
 | Tasks, and the small agent | `tasks/`, `runner/` |

@@ -1,6 +1,7 @@
 """`--lora`, from the file on this computer to what vLLM would read on the server."""
 
 import asyncio
+import hashlib
 import io
 import json
 import sys
@@ -13,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from connect import __main__ as cli
-from connect import lora
+from connect import lora, storage
 from connect.catalog import Connection, load_catalog
 from connect.serving import INCOMING
 from connect.session import Session
@@ -277,3 +278,49 @@ def test_the_server_gets_a_published_one_itself(catalog, server, tmp_path, monke
     assert content.endswith(b"\0\0\0\0\1\1\1\1")
     assert server[2] == ["GET", "PUT", "PUT"] + (["PUT"] if problem else [])
     assert len(list(folder.iterdir())) == 2
+
+
+def test_a_source_can_name_a_storage(tmp_path):
+    (tmp_path / "ink.safetensors").write_text("ink")
+    catalog = {"storage": {"mine": {"at": str(tmp_path)}}}
+    entry = {"folder": tmp_path / "elsewhere", "source": "mine:ink.safetensors"}
+    assert storage.locate(catalog, "painter/ink", entry) == tmp_path / "ink.safetensors"
+    right = hashlib.sha256(b"ink").hexdigest()
+    assert storage.locate(catalog, "painter/ink", entry | {"sha256": right})
+    with pytest.raises(ValueError, match="isn't the file that its sha256 is for"):
+        storage.locate(catalog, "painter/ink", entry | {"sha256": "0" * 64})
+    with pytest.raises(ValueError, match="there's: huggingface, mine"):
+        storage.locate(catalog, "painter/ink", entry | {"source": "moon:ink.safetensors"})
+
+
+def test_one_in_a_bucket_is_copied_here_until_it_changes(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "CACHE", tmp_path / "cache")
+    bucket, copied = {"etag": '"one"', "text": "first"}, []
+
+    def aws(*arguments, **_):
+        if arguments[0] == "s3api":
+            assert arguments[arguments.index("--key") + 1] == "ai/loras/ink.safetensors"
+            return bucket["etag"]
+        copied.append(arguments[-2])
+        Path(arguments[-1]).write_text(bucket["text"])
+
+    monkeypatch.setattr(storage, "aws", aws)
+    catalog = {"storage": {"s3": {"at": "s3://bucket/ai"}}}
+    entry = {"folder": tmp_path, "source": "s3:loras/ink.safetensors"}
+    for _ in range(2):
+        assert storage.locate(catalog, "painter/ink", entry).read_text() == "first"
+    assert copied == ["s3://bucket/ai/loras/ink.safetensors"]
+    bucket |= {"etag": '"two"', "text": "second"}
+    assert storage.locate(catalog, "painter/ink", entry).read_text() == "second"
+
+
+def test_huggingface_can_be_named_too(tmp_path):
+    (tmp_path / "config.toml").write_text("")
+    for folder, file in {"": "model", "loras/ink/": "lora"}.items():
+        (tmp_path / "models/painter" / folder).mkdir(parents=True, exist_ok=True)
+        (tmp_path / "models/painter" / folder / f"{file}.toml").write_text(
+            ("[run]\nloras = true\n" if file == "model" else "")
+            + f'source = "huggingface:maker/ink@{"a" * 40}"\n'
+        )
+    painter = load_catalog(tmp_path)["models"]["painter"]
+    assert is_published(painter["run"]["source"]) and is_published(painter["loras"]["ink"]["source"])

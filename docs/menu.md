@@ -16,6 +16,7 @@ z-image is up: $0.42 so far ($1.86 an hour)
   Make something else             picture, speech, music, video
   Chat or code, in this folder    ai opencode
   Stop z-image                    ai stop
+  Back something up               ai backup
   Check backups                   ai backups
   Help                            ai help
 ```
@@ -67,6 +68,9 @@ last ones you made, or you can type where a file is, such as `~/Music/me.wav`. I
 
 **To teach a model something new**, choose that at the start. It asks for a folder of pictures: see
 [how to prepare one](loras.md#train-one). If you leave while it's training, the menu begins with a way back to it.
+
+**To keep a copy of a model or a LoRA**, choose *Back something up*, then what, then where. It says how big it is
+and what that costs, and asks. See [Backups](backups.md).
 
 **To change to another model**, make something else with it. Only one can be up at a time, so it asks before
 replacing the one you have.
