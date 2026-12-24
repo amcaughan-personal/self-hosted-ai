@@ -6,7 +6,7 @@ name: images
 # tagged again, which takes seconds. Images are multi-architecture (x86 and ARM), so they run on
 # the cluster's Graviton nodes and on a local machine alike.
 # Runs in the `images` environment, whose role (personal-infra) may only push to this repo's
-# registries; IMAGES_ROLE_ARN and REGISTRY are that environment's secrets.
+# registries.
 
 on:
   push:
@@ -37,5 +37,5 @@ jobs:
       paths: ${{ matrix.paths }}
       aws_region: us-east-2
     secrets:
-      IMAGES_ROLE_ARN: ${{ secrets.IMAGES_ROLE_ARN }}
-      REGISTRY: ${{ secrets.REGISTRY }}
+      IMAGES_ROLE_ARN: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-ci-images-self-hosted-ai-images
+      REGISTRY: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-2.amazonaws.com

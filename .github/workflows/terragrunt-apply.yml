@@ -39,7 +39,7 @@ jobs:
       terragrunt_working_dir: infra/terragrunt
       report_title: "Plan (applies after approval)"
     secrets:
-      aws_role_arn: ${{ secrets.PLAN_ROLE_ARN }}
+      aws_role_arn: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-ci-plan-self-hosted-ai
 
   apply:
     needs: plan
@@ -59,4 +59,4 @@ jobs:
       infra_paths: infra .tool-versions
       aws_region: us-east-2
     secrets:
-      aws_role_arn: ${{ secrets.APPLY_ROLE_ARN }}
+      aws_role_arn: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-ci-apply-self-hosted-ai
