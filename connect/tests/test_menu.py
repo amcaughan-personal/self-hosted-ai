@@ -112,3 +112,19 @@ def test_beginning_with_a_picture(tmp_path):
     chosen, shown = in_a_terminal(begin, UP, ENTER, "/no.png\r", f"{folder}/oldest.png\r")
     assert (chosen, "no picture at /no.png" in shown) == (str(folder / "oldest.png"), True)
     assert in_a_terminal(begin, UP, ENTER, "\r")[0] == "None"
+
+
+def test_teaching_a_model(tmp_path):
+    models = {"painter": CATALOG["models"]["painter"] | {"train": {"examples": "pictures"}}}
+    catalog = {"backends": {"home": {}}, "output": str(tmp_path), "models": models}
+    keys = [DOWN, ENTER, "/nowhere\r", f"{tmp_path}\r", "two words\r", "ink\r"]
+    chosen, shown = press(*keys, catalog=catalog)
+    assert chosen == str(["train", "painter", "ink", str(tmp_path)])
+    assert "no folder /nowhere" in shown and "It has to be one word" in shown
+    # One that's going on is first, and nothing else can be done with its server.
+    folder = tmp_path / "painter/loras/ink"
+    folder.mkdir(parents=True)
+    (folder / ".training").write_text('{"id": "x", "arguments": ["painter", "ink", "here"]}')
+    chosen, shown = press(ENTER, catalog=catalog, up=[("home", Up("painter-train", True, "$1"))])
+    assert chosen == str(["train", "painter", "ink", "here"])
+    assert "Go back to training ink" in shown and "Continue with" not in shown

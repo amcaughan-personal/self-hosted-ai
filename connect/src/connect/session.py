@@ -12,11 +12,11 @@ from connect.actions import ACTIONS, Action, can
 from connect.catalog import short_name
 from connect.control import stop
 from connect.menu import begin_with, typed
+from connect.options import describe, options
 from connect.picker import pick
 from connect.where import PLACES, about, so_far
 
 Make = Callable[[list[str]], list[Path]]  # `ai image`, `ai speech` and so on, given its arguments
-FLAGS = ("size", "seconds", "voice", "lora")  # choices with an option of their own; others go through --set
 
 
 @dataclass
@@ -37,13 +37,20 @@ class Session:
     def __post_init__(self) -> None:
         able = can(self.catalog, self.model)
         self.actions = {a.name: a for a in ACTIONS if a.kind == self.kind and a.name in able}
-        self.choices = dict(self.catalog["models"][self.model].get("choices", {}))
+
+    @property
+    def options(self) -> dict[str, dict[str, Any]]:
+        """What it can be told, for what it's doing now."""
+        found = options(self.catalog["models"][self.model], self.how)
         if loras := lora.names(self.catalog, self.model):
-            self.choices["lora"] = [lora.NONE, *loras]
+            found["lora"] = {"about": "Use a LoRA", "values": [lora.NONE, *loras]}
+        return found
 
     def run(self) -> None:
         """Until the user leaves. Starts with `prompt`, if there is one."""
         print(f"{short_name(self.catalog, self.model)}, {about(self.place)[0]}", file=sys.stderr)
+        for tip in self.catalog["models"][self.model].get("prompt", {}).get("tips", []):
+            print(f"  {tip}", file=sys.stderr)
         if self.prompt:
             self._make()
         while True:
@@ -84,14 +91,23 @@ class Session:
                 raise EOFError
         elif name == "set":
             self._set(rest or typed("Which setting? Such as num_inference_steps=20"))
-        elif name in self.choices:
-            options = [str(option) for option in self.choices[name]]
-            row = None if rest else pick(f"{name}:", options)
-            if rest or row is not None:
-                self.chosen[name] = rest or options[row or 0]
-                print(f"{name}: {self.chosen[name]}", file=sys.stderr)
+        elif name in self.options:
+            if value := rest or self._choose(name):
+                self.chosen[name] = value
+                print(f"{name}: {value}", file=sys.stderr)
         else:
             self._more()
+
+    def _choose(self, name: str) -> str:
+        """One of the values that it suggests, or another. Nothing to leave it as it is."""
+        option = self.options[name]
+        values = [str(value) for value in option.get("values", [])]
+        if values:
+            other = [] if name == "lora" else ["Something else: type it"]
+            row = pick(f"{name}:", [*values, *other])
+            if row is None or row < len(values):
+                return "" if row is None else values[row]
+        return typed(f"{name}: {describe(option, self.chosen.get(name))}")
 
     def _more(self) -> None:
         """Everything else that this model can do now, as a list. Each can also be typed."""
@@ -99,9 +115,8 @@ class Session:
         rows += [("/undo", "Go back one")] if self.before else []
         rows += [("/from", "Start from something else")] if self.actions[self.how].needs else []
         rows += [(f"/{name}", action.label) for name, action in self.actions.items() if name != self.how]
-        for name in self.choices:
-            what = "Use a LoRA" if name == "lora" else f"Choose the {name}"
-            rows.append((f"/{name}", what + self._now(name)))
+        for name, option in self.options.items():
+            rows.append((f"/{name}", describe(option, self.chosen.get(name))))
         rows += [("/set", "Any other setting of the model, as <name>=<value>")]
         rows += [("/quit", "Leave, and choose whether to stop the model")]
         row = pick("What would you like to do?", rows)
@@ -115,11 +130,6 @@ class Session:
             print(f"{name}: {value}", file=sys.stderr)
         elif name:
             print("Write it as <name>=<value>", file=sys.stderr)
-
-    def _now(self, choice: str) -> str:
-        usual = self.catalog["models"][self.model].get("settings", {}).get(choice)
-        value = self.chosen.get(choice, usual)
-        return f", now {value}" if value else ""
 
     def _begin(self, how: str) -> bool:
         """Switch to an action. Changing a picture begins with the last one made, without asking."""
@@ -140,10 +150,12 @@ class Session:
         if self.start:
             arguments += [self.actions[self.how].flag, str(self.start)]
             arguments += ["--how", self.how]
+        everything = self.catalog["models"][self.model].get("options", {})
         for name, value in self.chosen.items():
-            if value == lora.NONE:
-                continue
-            arguments += [f"--{name}", value] if name in FLAGS else ["--set", f"{name}={value}"]
+            if name in self.options and value != lora.NONE:
+                arguments.append(f"--{name}={value}")
+            elif name not in self.options and name not in everything:  # or it's for something else
+                arguments += ["--set", f"{name}={value}"]
         try:
             made = self.make(arguments)
         except (ValueError, RuntimeError, OSError) as error:

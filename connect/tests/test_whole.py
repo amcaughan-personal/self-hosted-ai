@@ -26,8 +26,7 @@ CATALOG = {
         | {
             "makes": "video",
             "does": ["new", "animate"],
-            "choices": {"seconds": [2, 5]},
-            "settings": {"seconds": 5, "size": "64x64"},
+            "options": {"seconds": {"usual": 5, "values": [2, 5]}, "size": {"usual": "64x64"}},
         },
         "reader": SERVE | {"makes": "speech"},
     },

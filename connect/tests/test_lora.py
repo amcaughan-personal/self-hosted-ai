@@ -196,10 +196,10 @@ def test_a_session_offers_the_ones_that_there_are(catalog, tmp_path):
     talk = Session(
         catalog, "images", "painter", "home", tmp_path, lambda a: made.append(a) or [], "new", None, "a"
     )
-    assert talk.choices["lora"] == ["none", "alpha", "empty", "ink", "kohya", "lost", "text"]
+    assert talk.options["lora"]["values"] == ["none", "alpha", "empty", "ink", "kohya", "lost", "text"]
     for said in ("/lora ink", "/again", "/lora none", "/again"):
         talk._do(said)
-    assert made == [["a", "--lora", "ink"], ["a"]]
+    assert made == [["a", "--lora=ink"], ["a"]]
 
 
 def test_it_comes_from_a_storage_if_one_has_that_version(catalog, tmp_path, monkeypatch):

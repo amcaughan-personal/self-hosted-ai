@@ -5,7 +5,7 @@ Open models can be withdrawn, and so can the servers that run them. To keep a co
 ```bash
 ai backup qwen4-35b --to s3                  # the model and its server
 ai backup qwen4-35b --to s3 --only server    # or one of them
-ai backup z-image/pixel-art --to s3          # one of its LoRAs
+ai backup z-image/pixel-art --to s3          # one of its LoRAs, or one that you trained
 ai backups                                   # what's saved, where, and what isn't
 ```
 

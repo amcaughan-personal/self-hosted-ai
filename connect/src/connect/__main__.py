@@ -1,7 +1,6 @@
-"""The `ai` command: start any agent on any model. `ai help` (HELP below) says how."""
+"""The `ai` command: start any agent on any model. `ai help` (help.py) says how."""
 
 import argparse
-import json
 import os
 import shutil
 import signal
@@ -9,147 +8,26 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from connect import control, image, lora, menu, music, speech, storage, training, video, writer
+from connect import control, help, image, lora, menu, music, speech, storage, training, video, writer
 from connect.actions import ACTIONS, NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, full_name, load_catalog, makes, output_folder, served, short_name
 from connect.drill import connections, drill, find_tasks
 from connect.meter import metered
+from connect.options import options, read, usual
 from connect.place import ask
 from connect.progress import working
 from connect.serving import serving
 from connect.session import Session
 from connect.transcribe import transcribe
-from connect.where import PLACES, places, price, resolve, running, so_far
+from connect.where import PLACES, resolve, running, so_far
 
 REPO = Path(__file__).parents[3]
-
-HELP = """\
-ai: start any AI agent on any model, wherever the model runs.
-
-Start with this:
-  ai               a menu: choose what to do from lists
-
-Or choose a model, use it, and stop it:
-  ai start <model>   start one of our own, on a rented machine (it asks first) or on this computer
-  ai status        what's running, what it has cost, and its address
-  ai stop          stop it, and delete its machine
-  ai models        list the models, where each can run, and what it costs
-
-Use one:
-  ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
-  ai image <what>  make a picture
-  ai speech <text> read something aloud
-  ai music <what>  make music, or a song from your lyrics
-  ai video <what>  make a short video
-  ai transcribe <recording>  write down what's said in it
-
-Teach one something new, such as a way of drawing:
-  ai train <model> <name> <folder>
-                   from a folder of examples. Then use it with --lora <name>. More: ai train --help
-
-In a script, where nobody can be asked:
-  ai exec <model> --rent <dollars> -- <command>
-                   start a model, run a command, then stop the model, even if the command fails.
-                   --rent agrees to pay for a machine, up to that much. `ai start` takes it too
-
-Look after them:
-  ai backup <model>  keep a copy of a model and its server: `ai backup --help`
-  ai backups       check what has a copy, and where
-  ai drill         run the same checked tasks on every model and backend, and compare
-  ai ec2           a rented machine: give it longer, or open a shell on it: `ai ec2 help`
-  ai help          show this
-
-Options:
-  --model <name>   which model, by its short or full name (default: one that's running, if it makes
-                   this kind of thing)
-  --on <backend>   where to run it (default: the first backend listed for the model). If that's ec2
-                   or local and it isn't running there, this offers to start it
-  --max-cost <$>   the most this session may cost, for a model that charges by the token (default: its
-                   own `limit`, or $5). At that, it's stopped
-
-Agents:
-  opencode         a coding agent for the folder you're in; it can edit files and run commands
-  run-task         runs one task folder, with only the tools the task lists
-  <any command>    gets the model as $OPENAI_BASE_URL, $OPENAI_API_KEY and $OPENAI_MODEL
-  For an agent's own options: ai <agent> --help
-
-Examples:
-  ai opencode --model kimi-k3.1                          open it in this folder
-  ai opencode --model kimi-k3.1 --continue               carry on with the last session
-  ai opencode run "explain this repo" --model glm-5      ask one thing and exit
-  ai run-task tasks/hello --model gpt-oss-20b --on local --workspace ./work/hello
-
-Images:
-  ai image "a red fox in snow" [--model <name>] [--on <backend>]
-    --out <folder>        where to save it (default: {output}/<model>)
-    --set <name>=<value>  change one of the model's settings, for this picture. Repeat for more
-    --count <n>           make several
-    --from <picture>      change only this in it: "make the jacket red". `last` is the last one made
-    --size <w>x<h>        default: 1024x1024, or the picture's shape
-    --how redraw          with --from, draw it again in another style instead
-    --lora <name>         use one of the model's LoRAs. <name>:0.8 is a little weaker
-    --seed <n>            the same seed, prompt and model make the same picture again. It's
-                          in each file's name, and nothing is overwritten
-
-Speech:
-  ai speech "Good morning." [--model <name>] [--on <backend>]
-    --voice <description>  "an old sailor, gruff and slow". Without it, the model picks one
-    --like <recording>     copy the voice in a WAV or MP3, such as one made earlier
-    --file <path>          read a text file instead
-    --out, --set, --count, --seed    as for images
-
-Music:
-  ai music "slow jazz piano, rainy evening" [--model <name>] [--on <backend>]
-    --lyrics <path>       a text file to sing. Lines like [verse] and [chorus] say what each part is
-    --seconds <n>         default: the model's own
-    --out, --set, --count, --seed    as for images
-
-Video:
-  ai video "a red fox running through snow" [--model <name>] [--on <backend>]
-    --from <picture>       begin with a picture, or `last`: the last one from `ai image`
-    --size <w>x<h>        default: the picture's shape, or the model's own size
-    --seconds <n>         default: the model's own
-    --plan <prompt>       for a model with a `writer`: use this, not one it writes
-    --out, --set, --count, --seed    as for images
-
-Transcripts:
-  ai transcribe meeting.mp3 [--model <name>] [--on <backend>]
-    Prints what's said in a recording or a video: add `> meeting.txt` to save it
-    --subtitles            with when each part was said, as an .srt file has it
-    --language <code>      such as en or de. Without it, the model works it out
-
-The drill:
-  ai drill [task...] [--model <name>] [--on <backend>]    default: every task, everywhere
-    --agent opencode      drill OpenCode instead of run-task
-    --times <n>           run each task n times: models don't give the same answer every time
-    --timeout <seconds>   how long one run may take (default: 600)
-  Without --model, it asks first if any of them cost money.
-  Uses the tasks in tasks/ that say what they should produce. Backends that don't answer are
-  skipped. Exits with 1 if anything failed, or if there was nothing to run.
-
-Models:
-{models}
-
-Backends:
-{backends}
-
-If it doesn't work:
-  "No AWS credentials", or an expired key    sign in to AWS again, then rerun
-  can't connect to the local backend         start one: ai start <model> --on local
-  can't connect to the ec2 backend           rent a machine: ai start <model> (from $0.80 an hour)
-
-Each model has a folder in {path}/models, whose README explains it.
-Backends are in config.toml beside it, plus your own in ~/.config/ai/config.toml.
-Set AI_CONFIG to use another folder with those two instead.
-
-Your settings, also in ~/.config/ai/config.toml:
-  output = "<folder>"   where pictures, speech, music and videos are saved
-"""
 
 
 def main() -> None:
@@ -187,11 +65,22 @@ def main() -> None:
     args.model = args.model and full_name(catalog, args.model)
 
     if not command or command[0] in ("help", "-h", "--help"):
-        lists = {"models": _models(catalog), "backends": _backends(catalog)}
-        print(HELP.format(**lists, path=path, output=output), end="")
+        if not command[1:]:
+            print(help.HELP, end="")
+            return
+        if command[1] == "train":  # these explain themselves
+            sys.exit(_train(catalog, ["--help"]))
+        if command[1] in ("backup", "backups"):
+            sys.exit(storage.save(catalog, ["--help"]))
+        if command[1] in PLACES:
+            sys.exit(PLACES[command[1]].main(catalog, ["help"]))
+        try:
+            print(help.about(catalog, command[1], path, output), end="")
+        except ValueError as error:
+            sys.exit(f"ai: {error}")
         return
     if command == ["models"]:
-        print(_models(catalog))
+        print(help.models(catalog))
         return
     if command[0] in ("backup", "save"):
         sys.exit(storage.save(catalog, command[1:]))
@@ -205,6 +94,9 @@ def main() -> None:
         return
     if command[0] == "drill":
         sys.exit(_drill(catalog, args.model, args.on, command[1:]))
+    if command[0] in help.COMMANDS and {"-h", "--help"} & set(command[1:]):
+        print(help.about(catalog, command[0], path, output), end="")
+        return
     if make := (MAKERS | {"session": _session, "transcribe": _transcribe}).get(command[0]):
         try:
             make(catalog, args.model, args.on, command[1:], output)
@@ -218,7 +110,7 @@ def main() -> None:
         text = (found for found in running(catalog, args.on) if makes(catalog, found[0]) == "text")
         args.model, args.on = next(text, (None, args.on))
     if not args.model:
-        sys.exit(f"ai: which model? Add --model <name>:\n{_models(catalog)}")
+        sys.exit(f"ai: which model? Add --model <name>:\n{help.models(catalog)}")
 
     if (made := makes(catalog, args.model)) != "text":
         command = {"images": "image", "transcripts": "transcribe"}.get(made, made)
@@ -304,7 +196,7 @@ def _image(
     parser.add_argument("--from", dest="start")
     parser.add_argument("--size")
     parser.add_argument("--lora")
-    args = parser.parse_args(arguments)
+    args = _parse(parser, catalog, "images", arguments)
     args.start = _picture(args.start, output)
     model, backend, action = choose(catalog, "images", model, backend, args.start, args.how)
     learned = lora.find(catalog, model, args.lora) if args.lora else None
@@ -332,7 +224,7 @@ def _speech(
     parser.add_argument("--file", type=Path)
     parser.add_argument("--voice")
     parser.add_argument("--like", type=Path)
-    args = parser.parse_args(arguments)
+    args = _parse(parser, catalog, "speech", arguments)
     if bool(args.text) == bool(args.file):
         raise ValueError('what should it say? ai speech "<text>", or --file <path>')
     text = args.text or args.file.read_text().strip()
@@ -356,7 +248,7 @@ def _music(
     parser.add_argument("prompt")
     parser.add_argument("--lyrics", type=Path)
     parser.add_argument("--seconds", type=int)
-    args = parser.parse_args(arguments)
+    args = _parse(parser, catalog, "music", arguments)
     model, backend, action = choose(catalog, "music", model, backend, args.lyrics, args.how)
     lyrics = args.lyrics and args.lyrics.read_text().strip()
     connection = _maker(catalog, action, model, backend, args.set)
@@ -380,7 +272,7 @@ def _video(
     parser.add_argument("--size")
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--plan")
-    args = parser.parse_args(arguments)
+    args = _parse(parser, catalog, "video", arguments)
     args.start = _picture(args.start, output)
     model, backend, action = choose(catalog, "video", model, backend, args.start, args.how)
     if not args.plan and "writer" in catalog["models"].get(model, {}).get(
@@ -412,7 +304,7 @@ def _transcribe(
     catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str], _: Path
 ) -> None:
     parser = argparse.ArgumentParser(
-        prog="ai transcribe", usage="ai transcribe <recording> [options] (see `ai help`)"
+        prog="ai transcribe", usage="ai transcribe <recording> [options] (see `ai help transcribe`)"
     )
     parser.add_argument("recording", type=Path)
     parser.add_argument("--subtitles", action="store_true")
@@ -443,7 +335,7 @@ def _plan(catalog: dict[str, Any], model: str, idea: str, seconds: int | None, s
         file=sys.stderr,
     )
     with working("Working on it"):
-        return writer.write(connection, how, rules, idea, seconds or entry["settings"]["seconds"], start)
+        return writer.write(connection, how, rules, idea, seconds or usual(entry)["seconds"], start)
 
 
 def _picture(name: str | None, output: Path) -> Path | None:
@@ -459,7 +351,9 @@ def _picture(name: str | None, output: Path) -> Path | None:
 def _file_parser(command: str) -> argparse.ArgumentParser:
     """The options that `ai image`, `ai speech`, `ai music` and `ai video` share."""
     parser = argparse.ArgumentParser(
-        prog=f"ai {command}", usage=f'ai {command} "<what>" [options] (see `ai help`)'
+        prog=f"ai {command}",
+        usage=f'ai {command} "<what>" [options] (see `ai help {command}`)',
+        allow_abbrev=False,
     )
     parser.add_argument("--out", type=Path)
     parser.add_argument("--set", action="append", default=[], metavar="<name>=<value>")
@@ -467,6 +361,25 @@ def _file_parser(command: str) -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int)
     parser.add_argument("--how", choices=sorted(NAMES))
     return parser
+
+
+def _parse(
+    parser: argparse.ArgumentParser, catalog: dict[str, Any], kind: str, arguments: list[str]
+) -> argparse.Namespace:
+    """Any option of a model that makes this can be written as --<name> <value>, as well as with --set."""
+    names = {
+        name
+        for model, entry in catalog["models"].items()
+        if makes(catalog, model) == kind
+        for name in entry.get("options", {})
+    }
+    for name in sorted(names):
+        with suppress(argparse.ArgumentError):  # it's one that the command has anyway, such as --size
+            parser.add_argument(f"--{name}", dest=f"option {name}")
+    args = parser.parse_args(arguments)
+    given = {name: vars(args).get(f"option {name}") for name in names}
+    args.set += [f"{name}={value}" for name, value in given.items() if value is not None]
+    return args
 
 
 def _maker(
@@ -480,9 +393,15 @@ def _maker(
     connection = resolve(catalog, model, backend)
     if makes(catalog, model) != action.kind:
         raise ValueError(f"{model} doesn't make {action.kind}")
-    usual = {name: value for name, value in connection.settings.items() if name not in NAMES}
-    settings = usual | connection.settings.get(action.name, {}) | _settings(changes)
-    connection = replace(connection, settings=settings)
+    entry = catalog["models"][model]
+    asked = read(entry, changes)
+    if unknown := asked.keys() - options(entry, action.name).keys():
+        print(
+            f"{short_name(catalog, model)} doesn't list {', '.join(sorted(unknown))} for this, so it may "
+            f"take no notice (ai help {short_name(catalog, model)})",
+            file=sys.stderr,
+        )
+    connection = replace(connection, settings=usual(entry, action.name) | asked)
     _start_if_needed(catalog, connection)
     return connection
 
@@ -560,24 +479,8 @@ def _session(
 MAKERS = {"image": _image, "speech": _speech, "music": _music, "video": _video}
 
 
-def _settings(changes: list[str]) -> dict[str, Any]:
-    """What --set asks for. Values are read as JSON if they can be, so 4 is a number."""
-    settings = {}
-    for change in changes:
-        name, equals, value = change.partition("=")
-        if not name or not equals:
-            raise ValueError(f"--set {change}: write it as <name>=<value>")
-        if name in ("model", "prompt", "size", "seed", "input"):
-            raise ValueError(f"--set can't change the {name}: it has its own place (see `ai help`)")
-        try:
-            settings[name] = json.loads(value)
-        except ValueError:
-            settings[name] = value
-    return settings
-
-
 def _drill(catalog: dict[str, Any], model: str | None, backend: str | None, arguments: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="ai drill", usage="ai drill [options] (see `ai help`)")
+    parser = argparse.ArgumentParser(prog="ai drill", usage="ai drill [options] (see `ai help drill`)")
     parser.add_argument("tasks", nargs="*")
     parser.add_argument("--agent", choices=["run-task", "opencode"], default="run-task")
     parser.add_argument("--times", type=int, default=1)
@@ -617,30 +520,6 @@ def _drill(catalog: dict[str, Any], model: str | None, backend: str | None, argu
     for reason in skipped:
         print(f"skipped  {reason}")
     return 1 if failed or not ready else 0
-
-
-def _models(catalog: dict[str, Any]) -> str:
-    width = max(len(short_name(catalog, name)) for name in catalog["models"])
-    lines = []
-    for name, model in catalog["models"].items():
-        costs = {place: price(catalog, name, place) for place in places(catalog, name)}
-        found = [f"{place} ({cost})" if cost else place for place, cost in costs.items()]
-        line = f"  {short_name(catalog, name):{width}} {', '.join(found)}"
-        made = {
-            "images": "  makes pictures",
-            "speech": "  speaks",
-            "music": "  makes music",
-            "video": "  makes videos",
-            "transcripts": "  writes down speech",
-        }.get(makes(catalog, name), "")
-        about = f": {model['about']}" if "about" in model else ""
-        line += made + about if made else about.replace(": ", "  ", 1)
-        lines.append(line.rstrip() + (f"  [{name}]" if "alias" in model else ""))
-    return "\n".join(lines)
-
-
-def _backends(catalog: dict[str, Any]) -> str:
-    return "\n".join(f"  {name:18} {backend['base_url']}" for name, backend in catalog["backends"].items())
 
 
 if __name__ == "__main__":

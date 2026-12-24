@@ -16,7 +16,11 @@ from connect.where import resolve
 CATALOG = {
     "backends": {"ec2": {"base_url": "http://localhost:1/v1"}},
     "models": {
-        "painter": {"makes": "images", "settings": {"steps": 9}, "hosted": {"ec2": {"id": "painter-v1"}}}
+        "painter": {
+            "makes": "images",
+            "options": {"steps": {"usual": 9}},
+            "hosted": {"ec2": {"id": "painter-v1"}},
+        }
     },
 }
 

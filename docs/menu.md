@@ -1,7 +1,6 @@
 # The menu
 
-`ai`, by itself, opens a menu. It can do most things, and the other pages have the same ones as commands. Training a
-LoRA is only [a command](loras.md#train-one) so far.
+`ai`, by itself, opens a menu. It can do most things, and the other pages have the same ones as commands.
 
 ```bash
 ai
@@ -50,20 +49,24 @@ It saves the picture in `~/ai-output`, says where, how long it took and what the
 Then it asks for the next one. `/options` lists what else this model can do, such as:
 
 ```
-  /again    Make the last one again, a little different
-  /redraw   Redraw one in another style
-  /size     Choose the size
-  /lora     Use a LoRA
-  /set      Any other setting of the model, as <name>=<value>
-  /quit     Leave, and choose whether to stop the model
+  /again                 Make the last one again, a little different
+  /redraw                Redraw one in another style
+  /size                  width x height. Without it, 1024x1024 or the shape of --from
+  /num_inference_steps   how many times it goes over the picture (usually 9)
+  /lora                  Use a LoRA
+  /set                   Any other setting of the model, as <name>=<value>
+  /quit                  Leave, and choose whether to stop the model
 ```
 
-You can also type those, with what you want: `/redraw an oil painting`. From there, each request starts from the
+You can also type those, with what you want: `/redraw an oil painting`, `/size 1280x720`. From there, each request starts from the
 last result, and `/undo` goes back one. `/stop` leaves and stops the model at once.
 
 **To copy a voice, sing your lyrics, or start from a picture you have**, choose that in `/options`. It offers the
 last ones you made, or you can type where a file is, such as `~/Music/me.wav`. In Windows,
 `C:\Users\me\photo.png` is `/mnt/c/Users/me/photo.png` here.
+
+**To teach a model something new**, choose that at the start. It asks for a folder of pictures: see
+[how to prepare one](loras.md#train-one). If you leave while it's training, the menu begins with a way back to it.
 
 **To change to another model**, make something else with it. Only one can be up at a time, so it asks before
 replacing the one you have.

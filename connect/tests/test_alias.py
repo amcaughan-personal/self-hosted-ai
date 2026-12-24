@@ -6,7 +6,7 @@ import subprocess
 import pytest
 from folders import write
 
-from connect import __main__ as cli
+from connect import help
 from connect.catalog import full_name, load_catalog, short_name
 
 LONG = {"alias": "short", "hosted": {"api": {"id": "x"}}, "about": "good"}
@@ -22,7 +22,7 @@ def test_one_without_an_alias_keeps_its_name():
     ]
     assert short_name(CATALOG, "long-name-7b") == "short"
     assert short_name(CATALOG, "plain") == "plain"
-    assert cli._models(CATALOG) == "  short api  good  [long-name-7b]\n  plain api"
+    assert help.models(CATALOG) == "  short api  good  [long-name-7b]\n  plain api"
 
 
 def test_commands_take_either(tmp_path, monkeypatch):

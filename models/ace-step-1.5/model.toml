@@ -12,8 +12,17 @@ song = "up to 10 minutes long; many languages"
 source = "ACE-Music/acestep-v15-xl-turbo-diffusers@200ba991ae448051e14b0183157e35c2d27c9fb0"
 gpu_memory = 24
 
-[settings]
-seconds = 60
+[prompt]
+tips = [
+  "The description matters most: name the style, instruments, mood and voice, in short tags",
+  "In lyrics, keep each line to 6 to 10 syllables",
+]
 
-[choices]
-seconds = [30, 60, 120, 240]
+[options]
+seconds = { about = "how long, from 5 to 600", usual = 60, values = [30, 60, 120, 240] }
+bpm = { about = "how fast, in beats per minute", values = [70, 90, 120, 140] }
+keyscale = { about = "its key", values = ["C major", "A minor"] }
+timesignature = { about = "beats in a bar", values = ["3", "4", "6"] }
+vocal_language = { about = "the language of the lyrics. Without it, en", values = ["en", "de", "es", "fr", "ja", "zh"], for = "song" }
+num_inference_steps = { about = "how many times it goes over it. Without it, 8" }
+shift = { about = "1, 2 or 3: how it divides its work. Without it, 3" }

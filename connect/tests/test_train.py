@@ -142,12 +142,15 @@ def test_it_comes_back_to_one_that_went_on_without_it(catalog, control, pictures
     with pytest.raises(KeyboardInterrupt):
         training.train(catalog, ["paint", "ink", pictures])
     monkeypatch.setattr(training, "_finish", finish)
+    assert lora.training(catalog, "painter") is None
+    name, [command, *again] = lora.training(catalog, "painter-train")
+    assert (name, command) == ("ink", "train")
     (tmp_path / "server/asked.json").unlink()
     shutil.rmtree(tmp_path / "out")
     with pytest.raises(training.LostTouch, match="it's training ink"):
         training.train(catalog, ["paint", "other", pictures])
     assert "ec2" not in control  # it has something that isn't here yet
-    training.train(catalog, ["paint", "ink", pictures])
+    training.train(catalog, again)  # as the menu does
     assert not (tmp_path / "server/asked.json").exists()  # it wasn't asked again
     assert control[-1] == "ec2"
 

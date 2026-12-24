@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from connect import __main__ as cli
-from connect import actions, where
+from connect import actions, help, where
 from connect.place import Place, Up
 
 SERVE = {"run": {"source": "a/b@c", "gpu_memory": 48}}
@@ -109,7 +109,7 @@ def test_a_new_place_needs_only_to_be_listed(here, monkeypatch):
     assert where.places(catalog, "talker") == {"local": "talker", "hosted": "t"}
     assert where.resolve(catalog, "usual", "cluster").base_url == "c"
     assert list(where.running(catalog)) == [("usual", "cluster")]
-    assert "usual  ec2 ($1.86 an hour), cluster ($3.00 an hour)" in cli._models(catalog)
+    assert "usual  ec2 ($1.86 an hour), cluster ($3.00 an hour)" in help.models(catalog)
     assert where.about("cluster") == ("the cluster", "2 min")
 
 

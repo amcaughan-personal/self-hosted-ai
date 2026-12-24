@@ -14,8 +14,12 @@ CATALOG = {
         "painter": {
             "makes": "images",
             "does": ["new", "change"],
-            "choices": {"size": ["1x1", "2x2"], "steps": [4, 9]},
-            "settings": {"size": "1x1"},
+            "options": {
+                "size": {"about": "how big", "usual": "1x1", "values": ["1x1", "2x2"]},
+                "steps": {},
+                "strength": {"usual": 0.8, "for": "change"},
+            },
+            "prompt": {"tips": ["Say more"]},
         },
         "plain": {"makes": "images", "run": {"gpu_memory": 48}},
     }
@@ -75,9 +79,22 @@ def test_choices_stay_until_they_are_changed(talk, monkeypatch):
     monkeypatch.setattr(session, "pick", lambda title, options: options.index("2x2"))
     made, _ = talk("/size", "/steps 4", "a cat", "/size 3x3", "a dog")
     assert made[1:] == [
-        ["a cat", "--size", "2x2", "--set", "steps=4"],
-        ["a dog", "--size", "3x3", "--set", "steps=4"],
+        ["a cat", "--size=2x2", "--steps=4"],
+        ["a dog", "--size=3x3", "--steps=4"],
     ]
+
+
+def test_a_choice_can_be_something_else_and_is_kept_for_what_it_is_for(talk, monkeypatch):
+    monkeypatch.setattr(session, "pick", lambda title, options: len(options) - 1)
+    made, shown = talk(
+        "/size", "3x3", "/steps", "4", "/steps", "", "/change", "b", "/strength 0.5", "c", "/new", "d"
+    )
+    assert made[1:] == [
+        [*changed("b", "1.png"), "--size=3x3", "--steps=4"],
+        [*changed("c", "2.png"), "--size=3x3", "--steps=4", "--strength=0.5"],
+        ["d", "--size=3x3", "--steps=4"],
+    ]
+    assert "Say more" in shown
 
 
 def test_a_failure_doesnt_end_it_or_count_as_a_change(talk):
@@ -107,7 +124,8 @@ def test_a_slash_lists_what_else_can_be_done(talk, lists):
     made, _ = talk("/options", "make it blue", "/", "/options", "never")
     assert made == [["a fox"], changed("make it blue", "1.png")]
     assert [name for name, _ in shown[0]] == ["/again", "/change", "/size", "/steps", "/set", "/quit"]
-    assert dict(shown[0])["/size"] == "Choose the size, now 1x1"
+    assert "/strength" in dict(shown[1])  # which is only for changing one
+    assert dict(shown[0])["/size"] == "how big (usually 1x1)"
     assert "/undo" in dict(shown[1]) and "/new" in dict(shown[1])
 
 
@@ -118,7 +136,7 @@ def test_only_what_this_model_can_do_is_listed(talk, lists):
 
 def test_any_setting_of_the_model_can_be_changed(talk):
     made, shown = talk("/set steps = 4", "/set", "cfg=2", "/set what", "a cat")
-    assert made[1:] == [["a cat", "--set", "steps=4", "--set", "cfg=2"]]
+    assert made[1:] == [["a cat", "--steps=4", "--set", "cfg=2"]]
     assert "Write it as <name>=<value>" in shown
 
 
