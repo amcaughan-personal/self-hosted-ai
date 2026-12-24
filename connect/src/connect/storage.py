@@ -3,7 +3,8 @@ originals disappear. config.toml says where they can be, as `storage`. In each s
 
     <model>/                  the model's files, and SAVED.json, which says which version it is
     loras/<model>/<name>/     the same for a LoRA
-    servers/<model>.tar.zst   its server: a Docker image. servers/<model>.json says which build it is
+    servers/<model>.json      its server, a Docker image: which build it is, and the files that it's made of
+    servers/layers/           most of those files. Servers share them, so each is saved once
 
 servers/save.py writes them, and servers/storage.sh finds them again when a model starts. `[backup]` in
 config.toml says which storage each goes to.
@@ -37,7 +38,7 @@ OWN = "sha256:"  # how the version of a LoRA of our own begins, which has no com
 CACHE = Path.home() / ".cache/self-hosted-ai/loras"
 PRICE = 0.023  # dollars a month for each GB at Amazon, unless it's frozen (us-east-2, December 2026)
 PARTS = ("model", "server")
-SERVER = 10e9  # about how big a server is
+SERVER, SMALL_SERVER, SHARED = 12e9, 1e9, 0.1e9  # about how big one is, and what another like it adds
 EXAMPLES = """\
 examples:
   ai backup qwen4-35b                            the model and its server, to where [backup] says
@@ -386,7 +387,8 @@ def _whole_name(catalog: dict[str, Any], name: str) -> str:
 def _agreed(catalog: dict[str, Any], needed: list[tuple[Storage, list[Job]]], frozen: bool) -> bool:
     """Say how much there is, and what it costs. Only a person can say yes."""
     for storage, jobs in needed:
-        sizes = [_size(catalog, job) for job in jobs]
+        bases: set[str] = set()
+        sizes = [_size(catalog, job, bases) for job in jobs]
         for job, size in zip(jobs, sizes, strict=True):
             what = "LoRA" if job.model.startswith("loras/") else "model" if job.source else "server"
             about = "about " if job.serving else ""
@@ -401,12 +403,17 @@ def _agreed(catalog: dict[str, Any], needed: list[tuple[Storage, list[Job]]], fr
     return ask("Go ahead?")
 
 
-def _size(catalog: dict[str, Any], job: Job) -> float:
-    """In bytes, or 0 if that can't be found out."""
+def _size(catalog: dict[str, Any], job: Job, bases: set[str]) -> float:
+    """In bytes, or 0 if that can't be found out. `bases` is what the servers before it were built on."""
     if job.own:
         return locate(catalog, job.model.removeprefix("loras/"), job.own).stat().st_size
     if job.serving:
-        return SERVER
+        entry = catalog["models"][job.model]
+        base = re.findall(r"(?m)^FROM (\S+)", (entry["folder"] / "Dockerfile").read_text())[-1]
+        if base in bases:
+            return SHARED
+        bases.add(base)
+        return SERVER if entry["run"]["gpu_memory"] else SMALL_SERVER
     code = "import sys; sys.path.insert(0, sys.argv[1]); from save import model_files; "
     code += "print(sum(file.size for file in model_files(sys.argv[2])))"
     command = [sys.executable, "-c", code, str(SERVERS), job.source]
@@ -453,7 +460,8 @@ def _is_needed(storage: Storage, job: Job, is_part: bool) -> bool:
             return False
         done = bool(version)
     else:
-        done = storage.read(f"servers/{job.model}.json").get("build") == job.build
+        listing = storage.read(f"servers/{job.model}.json")
+        done = listing.get("build") == job.build and _parts(listing) <= storage.files().keys()
     if done and not is_part:
         print(f"{storage.name} already has {job.model}'s {'model' if job.source else 'server'}.")
     return not done
@@ -489,11 +497,13 @@ def saved(catalog: dict[str, Any]) -> int:
         lists = [path for path in files if path.endswith("/SAVED.json") or _is_server(path)]
         with ThreadPoolExecutor(8) as pool:
             contents = dict(zip(lists, pool.map(storage.read, lists), strict=True))
+        used: set[str] = set()
         for path, content in sorted(contents.items()):
             is_server = _is_server(path)
             model = path.removeprefix("servers/").removesuffix(".json").removesuffix("/SAVED")
             what = "server" if is_server else "model"
-            inside = f"servers/{model}.tar.zst" if is_server else f"{model}/"
+            inside = tuple(_parts(content)) if is_server else f"{model}/"
+            used |= _parts(content)
             frozen = any(cold for file, (_, cold) in files.items() if file.startswith(inside))
             notes = [f"{content.get('bytes', 0) / 1e9:.1f} GB"] + ["frozen"] * frozen
             try:
@@ -506,13 +516,20 @@ def saved(catalog: dict[str, Any]) -> int:
                 notes.append(f"can't compare it: {error}")
             else:
                 key = "build" if is_server else "source"
-                if job and content.get(key) == getattr(job, key):
+                if not _parts(content) <= files.keys():
+                    notes.append("part of it is missing, so it isn't used")
+                elif job and content.get(key) == getattr(job, key):
                     kept.add((name, model, what))
                 else:
                     notes.append("another version, so it isn't used")
             print(f"  {model:24} {what:7} {', '.join(notes)}")
         if not contents:
             print("  nothing yet")
+        if used:
+            total = sum(files[file][0] for file in used if file in files)
+            print(f"  The servers share layers, so together they take {total / 1e9:.1f} GB.")
+        if unused := [size for file, (size, _) in files.items() if _is_layer(file) and file not in used]:
+            print(f"  No server uses {len(unused)} files in servers/layers/ ({sum(unused) / 1e9:.1f} GB).")
     try:
         for storage, missing in _missing(catalog, kept).items():
             if storage in looked:
@@ -547,6 +564,15 @@ def _missing(catalog: dict[str, Any], kept: set[tuple[str, str, str]]) -> dict[s
         storage: [f"{name} ({' and '.join(parts)})" for name, parts in found.items()]
         for storage, found in missing.items()
     }
+
+
+def _parts(listing: dict[str, Any]) -> set[str]:
+    """The files that a saved server is made of."""
+    return {f"servers/{part}" for part in listing.get("parts", [])}
+
+
+def _is_layer(path: str) -> bool:
+    return path.startswith("servers/layers/")
 
 
 def _is_server(path: str) -> bool:

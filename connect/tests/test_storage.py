@@ -49,7 +49,11 @@ case "$1" in
   image) cat "$STATE/image" 2>/dev/null ;;
   build) [ ! -e "$STATE/broken" ] || exit 1
     for a; do case "$a" in build=*) echo "${a#build=}" >"$STATE/image" ;; esac; done ;;
-  save) cat "$STATE/image"; [ ! -e "$STATE/cut" ] ;;
+  save) rm -rf "$STATE/made"; mkdir -p "$STATE/made/blobs/sha256"; cd "$STATE/made"
+    head -c 2000000 /dev/zero >layer; mv layer "blobs/sha256/$(sha256sum layer | cut -d' ' -f1)"
+    cp "$STATE/image" manifest.json
+    if [ -e "$STATE/cut" ]; then tar -c * | head -c 1500000; exit 1; fi
+    tar -c * ;;
 esac
 """)
     (tmp_path / "docker").chmod(0o755)
@@ -76,7 +80,9 @@ def test_a_server_is_saved_once_and_again_when_it_changes(ai, tmp_path):
     assert "drive already has big's model" in done.stdout and done.returncode == 0
     listing = json.loads((tmp_path / "drive/servers/big.json").read_text())
     assert listing["build"] == (tmp_path / "image").read_text().strip()
-    assert listing["bytes"] == (tmp_path / "drive/servers/big.tar.zst").stat().st_size
+    [layer] = (tmp_path / "drive/servers/layers").iterdir()
+    assert listing["parts"] == [f"layers/{layer.name}", "big.tar.zst"]
+    assert listing["bytes"] == sum((tmp_path / "drive/servers" / p).stat().st_size for p in listing["parts"])
     assert "already has big's server" in ai("save", "big", "--to", "drive").stdout
 
     (tmp_path / "models/big/Dockerfile").write_text("FROM y")
@@ -91,6 +97,21 @@ def test_a_server_that_isnt_whole_isnt_kept(ai, tmp_path, problem):
     assert ai("save", "small", "--to", "drive").returncode == 1
     assert not list((tmp_path / "drive").rglob("*.json"))
     assert not list((tmp_path / "drive").rglob("*.zst"))
+
+
+def test_servers_share_their_layers(ai, tmp_path):
+    assert "saved a layer" in ai("save", "big", "--to", "drive", "--only", "server").stdout
+    assert "a layer is there already" in ai("save", "small", "--to", "drive").stdout
+    assert len(list((tmp_path / "drive/servers/layers").iterdir())) == 1
+    assert "together they take 0.0 GB" in ai("saved").stdout and "No server uses" not in ai("saved").stdout
+    [layer] = (tmp_path / "drive/servers/layers").iterdir()
+    layer.unlink()
+    assert ai("saved").stdout.count("part of it is missing") == 2
+    assert "saved a layer" in ai("save", "small", "--to", "drive").stdout
+    assert "part of it is missing" not in ai("saved").stdout
+    for name in ("big", "small"):
+        (tmp_path / f"drive/servers/{name}.json").unlink()
+    assert "No server uses 1 files" in ai("saved").stdout
 
 
 def test_another_version_of_a_model_is_never_replaced(ai, tmp_path):
@@ -187,7 +208,7 @@ def test_all_of_it_needs_a_person(ai, tmp_path):
     assert "only a person can agree" in done.stderr and done.returncode == 1
     assert "Skipped: the LoRA big/own should be at" in done.stderr
     assert re.search(
-        r"big +server +about 10.0 GB\n +small +server +about 10.0 GB\nTo drive: 20 GB\n", done.stdout
+        r"big +server +about 12.0 GB\n +small +server +about 0.1 GB\nTo drive: 12 GB\n", done.stdout
     )
     assert not (tmp_path / "drive/servers").exists()
 

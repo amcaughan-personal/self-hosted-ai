@@ -51,8 +51,11 @@ only if it's of the exact version here. What none of them has comes from where i
 - **Saving to Amazon** is done by a small rented machine, for about $0.25 an hour, which deletes itself.
   Saving anywhere else is done by this computer.
 - **A model's files** are kept only if they match their publisher's checksums.
-- **A server** is one Docker image, about 10 GB. Without this repo, `docker load -i <model>.tar.zst` reads it.
-  `whisper-large-v3-turbo`'s has the model in it, and is built for the processor of the computer that
+- **A server** is a Docker image, about 12 GB. Most are built on the same few, so each layer is saved once, in
+  `servers/layers/`, and another server like it adds almost nothing. Deleting one from a storage by hand means its
+  two files, `servers/<model>.json` and `.tar.zst`. `ai backups` then says if there are layers that no server uses.
+- **Without this repo**, `cat` the `parts` that `servers/<model>.json` lists, in that order, into `docker load`.
+- **`whisper-large-v3-turbo`**'s server has the model in it, and is built for the processor of the computer that
   saved it, so it may not run on another.
 - **`--frozen`** is for models too big to run here (S3 Glacier Deep Archive): about $1 a month per 1,000 GB,
   but reading one takes 12 to 48 hours and costs extra, and it's billed for at least 180 days.
