@@ -13,7 +13,20 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from connect import control, help, image, lora, menu, music, speech, storage, training, video, writer
+from connect import (
+    control,
+    help,
+    image,
+    lora,
+    menu,
+    music,
+    small_agent,
+    speech,
+    storage,
+    training,
+    video,
+    writer,
+)
 from connect.actions import ACTIONS, NAMES, Action, can, choose
 from connect.agents import launch
 from connect.catalog import Connection, full_name, load_catalog, makes, output_folder, served, short_name
@@ -104,6 +117,15 @@ def main() -> None:
             return
         except (ValueError, RuntimeError, OSError) as error:
             sys.exit(f"ai: {error}")
+    if command[0] == "opencode" and not shutil.which("opencode"):
+        if command[1:]:  # they mean nothing to another agent
+            sys.exit("ai: OpenCode isn't installed. `ai agent` needs nothing, and can install it for you")
+        print(
+            "ai: OpenCode isn't installed, so this is our own small agent. It can install it", file=sys.stderr
+        )
+        command = ["agent"]
+    if command[0] == "agent":
+        command = [sys.executable, small_agent.__file__, *command[1:]]
     if not args.model:
         if command[-1] in ("-h", "--help", "--version"):
             _run(command, {})

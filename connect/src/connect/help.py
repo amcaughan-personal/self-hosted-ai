@@ -41,6 +41,8 @@ AGENTS = """\
 ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
 
   opencode         a coding agent for the folder you're in; it can edit files and run commands
+  agent            a very small one of our own, for a computer without OpenCode. It only runs commands, and
+                   asks before each
   run-task         runs one task folder, with only the tools the task lists
   <any command>    gets the model as $OPENAI_BASE_URL, $OPENAI_API_KEY and $OPENAI_MODEL
   For an agent's own options: ai <agent> --help
@@ -53,6 +55,7 @@ ai <agent> --model <name> [--on <backend>] [the agent's own arguments]
   ai opencode --model kimi                             open it in this folder
   ai opencode --model kimi --continue                  carry on with the last session
   ai opencode run "explain this repo" --model glm-5    ask one thing and exit
+  ai agent "install OpenCode" --model kimi
   ai run-task tasks/hello --model gpt-oss --on local --workspace ./work/hello
 """
 
@@ -177,7 +180,7 @@ Backends:
 """
 
 TEXTS = {
-    **dict.fromkeys(("agents", "opencode", "run-task"), AGENTS),
+    **dict.fromkeys(("agents", "agent", "opencode", "run-task"), AGENTS),
     **dict.fromkeys(("scripts", "exec"), SCRIPTS),
     **dict.fromkeys(("start", "status", "stop"), START),
     "drill": DRILL,

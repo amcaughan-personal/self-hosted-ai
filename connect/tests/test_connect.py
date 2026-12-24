@@ -298,3 +298,14 @@ def test_ollamas_models_go_by_their_own_names(monkeypatch):
     listed = io.BytesIO(b'{"data": [{"id": "tune:latest"}, {"id": "tune:20b"}]}')
     monkeypatch.setattr("urllib.request.urlopen", lambda *_, **__: listed)
     assert served("http://here/v1") == ["tune", "tune:20b"]
+
+
+def test_without_opencode_there_is_a_small_agent(tmp_path, monkeypatch, capfd):
+    monkeypatch.setattr(cli.shutil, "which", lambda *_: None)
+    monkeypatch.setattr(sys, "argv", ["ai", "opencode", "run", "hi", "--model", "small"])
+    with pytest.raises(SystemExit, match="`ai agent` needs nothing"):
+        cli.main()
+    monkeypatch.setattr(sys, "argv", ["ai", "agent", "--help"])
+    monkeypatch.setattr(cli, "_run", lambda command, env: sys.exit(" ".join(command[1:])))
+    with pytest.raises(SystemExit, match="small_agent.py --help"):
+        cli.main()
