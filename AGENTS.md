@@ -1,6 +1,6 @@
 # Instructions for agents
 
-This is for changing the code. To use it, `ai help` and `README.md` are enough. You don't need to read all of the
+This is for changing the code. To use it, `ai help` and `docs/` are enough. You don't need to read all of the
 code: find your change in the table below, and read those files.
 
 **What it's for:** using any agent with any model, wherever it runs, without depending on any one company. Judge a
@@ -28,7 +28,7 @@ API, a key, and the model's name there. Some words mean one thing here:
 | What a session may cost | `meter.py`, and `price` and `limit` under `[hosted.<backend>]` in `model.toml` |
 | The menu | `menu.py` (what it asks), `picker.py` (drawing lists), `session.py` (what stays open afterwards), `progress.py` (the line that turns) |
 | A new kind of thing to make | `music.py` is the smallest example. Also `actions.py`, `KINDS` in `menu.py`, `example` in `place.py`, and in `__main__.py` a function, `MAKERS`, `HELP` and `_models` |
-| A LoRA | the README's "Use a LoRA", and `models/z-image-turbo/loras/`. No code |
+| A LoRA | `docs/loras.md`, and `models/z-image-turbo/loras/`. No code |
 | Training LoRAs | `training.py`, `[train]` in `model.toml`, and the model's `train/`, a server of its own. Example: `models/z-image-turbo/train` |
 | How LoRAs work | `lora.py`, `servers/incoming.py` (how a server takes files), and `loras` under `[run]` in `model.toml` |
 | Backups | `storage.py`, `saver.py`, `servers/save.py`, `servers/storage.sh` |
@@ -49,7 +49,7 @@ begins with what it's for.
 - **Exact versions:** a model's `source` has a commit, a `FROM` has a digest, and an action has a commit.
 - **Scope:** making things. Apart from `ai transcribe`, tools that only analyse, such as search or picture
   recognition, were left out on purpose.
-- **Keep it simple**, in plain words. Comments say why, not what. Update the README, `ai help` and this file in the
+- **Keep it simple**, in plain words. Comments say why, not what. Update `docs/`, `ai help` and this file in the
   same pull request.
 
 ## Testing
