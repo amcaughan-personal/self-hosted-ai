@@ -1,5 +1,5 @@
 alias = "qwen-code"
-about = "made for code"
+about = "the cheapest big one; made for code"
 context = 128000
 
 [hosted.bedrock]

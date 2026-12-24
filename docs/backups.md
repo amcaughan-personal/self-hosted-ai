@@ -8,6 +8,7 @@ ai backup qwen4-35b --only server    # or one of them
 ai backup z-image/pixel-art          # one of its LoRAs, or one that you trained
 ai backup --all                      # everything that isn't saved yet. It says what that costs, and asks
 ai backups                           # what's saved, where, and what isn't
+ai backup --check                    # what would still work if you had nothing but these copies
 ```
 
 *Back something up* in the [menu](menu.md) does the same. Nothing is saved until you ask.
@@ -57,5 +58,6 @@ only if it's of the exact version here. What none of them has comes from where i
 - **Without this repo**, `cat` the `parts` that `servers/<model>.json` lists, in that order, into `docker load`.
 - **`whisper-large-v3-turbo`**'s server has the model in it, and is built for the processor of the computer that
   saved it, so it may not run on another.
+- **Training** isn't covered yet: `ai train` still downloads the server that does it.
 - **`--frozen`** is for models too big to run here (S3 Glacier Deep Archive): about $1 a month per 1,000 GB,
   but reading one takes 12 to 48 hours and costs extra, and it's billed for at least 180 days.

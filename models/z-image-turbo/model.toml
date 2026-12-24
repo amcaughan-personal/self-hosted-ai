@@ -1,6 +1,6 @@
 # Makes pictures: ai image
 alias = "z-image"
-about = "quick; can also redraw a picture in another style"
+about = "the best value; can also redraw a picture in another style"
 makes = "images"
 default = true
 
@@ -20,7 +20,7 @@ guidance_scale = { about = "how strictly it follows your words", usual = 0 }
 strength = { about = "up to 1, which keeps less of the picture. 0.6 barely changes it", usual = 0.8, for = "redraw" }
 
 [train]
-examples = "pictures"
+examples = ["pictures"]
 gpu_memory = 28 # it uses 24.3
 steps = 2000
 save_every = 500
@@ -31,6 +31,11 @@ try = [
   "a village by the sea with sailing boats",
   "an owl in a tree at night",
 ]
+
+[train.toolkit]
+# The model was made to need few steps, and training undoes that. The adapter keeps it out of the LoRA. Apache 2.0.
+model = { arch = "zimage:turbo", assistant_lora_path = "ostris/zimage_turbo_training_adapter@654cd1bf8b3589d9442cb1c5e35221879e1af4f3/zimage_turbo_training_adapter_v2.safetensors" }
+sample = { guidance_scale = 1, sample_steps = 9 }
 
 [prompt]
 tips = [

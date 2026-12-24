@@ -83,6 +83,8 @@ moves, and how the camera moves, not only what's there.
 Some video models only understand a detailed scene plan. Give one a `prompt.writer` in its `model.toml`, and that text
 model turns your sentence into the plan first.
 
+`--lora` uses a style or a way of moving that you taught `wan2.2-5b`: see [LoRAs](loras.md).
+
 ## Write down what's said
 
 ```bash

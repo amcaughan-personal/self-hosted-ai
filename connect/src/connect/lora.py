@@ -41,6 +41,7 @@ class Lora(NamedTuple):
     strength: float
     begin: str  # what a prompt for it has to start with
     published: str  # its address, if it has one
+    renamed: dict[str, str]  # what the model's server calls its parts, if that's different
 
 
 def names(catalog: dict[str, Any], model: str) -> list[str]:
@@ -72,8 +73,9 @@ def find(catalog: dict[str, Any], model: str, asked: str) -> Lora:
         have = ", ".join(names(catalog, model)) or "none"
         raise ValueError(f"{model} has no LoRA {name!r} (it has: {have})")
     file, published = _file(catalog, f"{model}/{name}", entry)
-    _repack(file)
-    return Lora(name, file, how_much, entry.get("begin", ""), published)
+    renamed = catalog["models"][model].get("run", {}).get("lora_names", {})
+    _repack(file, renamed)
+    return Lora(name, file, how_much, entry.get("begin", ""), published, renamed)
 
 
 def _file(catalog: dict[str, Any], name: str, entry: dict[str, Any]) -> tuple[Path, str]:
@@ -111,7 +113,7 @@ def _download(source: str, folder: str) -> None:
 
 def send(connection: Connection, lora: Lora) -> dict[str, Any]:
     """Make sure that the server has it. Gives what to ask for with each request."""
-    start, config = _repack(lora.file)
+    start, config = _repack(lora.file, lora.renamed)
     checksum = hashlib.sha256(start)
     with lora.file.open("rb") as file:
         old = _header_size(file)
@@ -140,7 +142,7 @@ def _header_size(file: BinaryIO) -> int:
     return 8 + int.from_bytes(file.read(8), "little")
 
 
-def _repack(file: Path) -> tuple[bytes, bytes]:
+def _repack(file: Path, renamed: dict[str, str]) -> tuple[bytes, bytes]:
     """The same file as the PEFT library would write it, which is what vLLM reads: the new beginning, with
     the names of its parts, and adapter_config.json. The numbers, which are the rest, stay as they are."""
     problem = f"{file} isn't a LoRA that this can use"
@@ -159,6 +161,10 @@ def _repack(file: Path) -> tuple[bytes, bytes]:
         if not half or name.startswith("lora_"):  # another kind, or names with nothing between their parts
             raise ValueError(f"{problem}: it has a part called {name}. Look for one made with ai-toolkit")
         module = BEFORE.sub("", name.removesuffix(half))
+        for theirs, ours in renamed.items():
+            if module.endswith(f".{theirs}"):
+                module = module.removesuffix(theirs) + ours
+                break
         named[f"base_model.model.{module}{HALVES[half]}"] = part
         # The end of its name, and what's before that if it's only a number.
         modules.add(re.search(r"[^.]+(\.\d+)?$", module)[0])

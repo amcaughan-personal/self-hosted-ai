@@ -27,7 +27,8 @@ Look after models:
   ai status                  what's running, what it has cost, and its address
   ai stop                    stop it, and delete its machine
   ai train                   teach one something new, from a folder of examples
-  ai backup, ai backups      keep copies, and see what has one
+  ai backup, ai backups      keep copies, and see what has one. `ai backup --check`: what would
+                             still work with only those
 
 For more about any of these, or a model:
   ai help <command>          such as: ai help image
@@ -91,6 +92,10 @@ FILES = f"""\
   --set <name>=<value>  any other setting of the model, even one that isn't listed below
 """
 
+LORA = """\
+  --lora <name>         use one of the model's LoRAs. <name>:0.8 is a little weaker
+"""
+
 COMMANDS = {  # what it makes, and how to ask
     "image": (
         "images",
@@ -100,8 +105,7 @@ ai image "a red fox in snow" [options]
   --from <picture>      change only this in it: "make the jacket red". `last` is the last one made
   --how redraw          with --from, draw it again in another style instead
   --size <w>x<h>        default: 1024x1024, or the picture's shape
-  --lora <name>         use one of the model's LoRAs. <name>:0.8 is a little weaker
-{FILES}""",
+{LORA}{FILES}""",
     ),
     "speech": (
         "speech",
@@ -131,7 +135,7 @@ ai video "a red fox running through snow" [options]
   --size <w>x<h>        default: the picture's shape, or the model's own size
   --seconds <n>         how long
   --plan <prompt>       for a model with a `writer`: use this, not one it writes
-{FILES}""",
+{LORA}{FILES}""",
     ),
     "transcribe": (
         "transcripts",

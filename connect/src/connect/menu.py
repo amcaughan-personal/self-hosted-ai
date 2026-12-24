@@ -96,7 +96,7 @@ def _teach(catalog: dict[str, Any], models: list[str]) -> list[str] | None:
     row = pick("Which model?", [short_name(catalog, name) for name in models]) if len(models) > 1 else 0
     if row is None:
         return None
-    kind = catalog["models"][models[row]]["train"]["examples"]
+    kind = " or ".join(catalog["models"][models[row]]["train"]["examples"])
     print(
         f"It learns from a folder of 15 to 30 {kind}. Beside each, put a text file with the same name and a\n"
         "sentence about what's in it, but not about what you're teaching. More: docs/loras.md",

@@ -8,7 +8,6 @@ Each model has a folder here, named after it:
 | `Dockerfile` | the server that runs it, with its options, if we can run it ourselves |
 | `server.py` | the model's half of a server of our own, if vLLM can't run it (`servers/custom.py`) |
 | `prompt.md` | how to write its prompts, if it has a `writer` |
-| `train/` | the server that trains LoRAs for it, with a `Dockerfile` and `server.py` of its own |
 | `loras/<name>/lora.toml` | a LoRA for it: its `source`, and the words that prompts have to `begin` with, if any |
 
 Other files are for the Dockerfile to copy in.
@@ -40,7 +39,7 @@ new place can run every model that fits.
 
 - `alias`: a shorter name, such as `wan-big`. It works wherever the full name does, and is what lists and the
   menu show. Backups and output folders keep the full name.
-- `about`: a few words to choose it by.
+- `about`: a few words to choose it by, such as what it's the best at of those here.
 - `makes`: `images`, `speech`, `music`, `video` or `transcripts`, if it doesn't write text.
 - `default`: `true` for the one to use when `--model` isn't given. One for each thing that models make.
 - `does`: what it can do, if that's more than making something `new` from words. A list, or a few words
@@ -58,6 +57,8 @@ new place can run every model that fits.
 - `ollama`: a smaller copy of it in [Ollama](https://ollama.com/library), for a computer without that GPU.
 - `loras`: `true` if `--lora` works with it. Its `Dockerfile` then has to add `servers/incoming.py`, which takes
   the files. Example: `z-image-turbo`.
+- `[run.lora_names]`: only if LoRAs for it call its parts something else than its server does. Each line is the end of a
+  name in the file, and what the server calls it. Example: `wan2.2-5b`.
 
 **`[hosted.<backend>]`**, for each backend in `config.toml` that has it. The first is used when `--on` isn't given:
 
@@ -97,14 +98,17 @@ size = { about = "width x height", values = ["1024x1024", "1280x720"] }
 strength = { about = "up to 1, which keeps less of the picture", usual = 0.8, for = "redraw" }
 ```
 
-**`[train]`**, if `ai train` can make LoRAs for it. It needs `loras = true` too, and a `train/` folder, whose
-`server.py` makes `step-<n>.safetensors` and test pictures called `step-<n>-<which>.jpg`, and lists them in
-`look` (`servers/custom.py`). Example: `z-image-turbo`.
+**`[train]`**, if `ai train` can make LoRAs for it. It needs `loras = true` under `[run]` too. The server that does it
+is the same for every model (`servers/train`), so this is all there is to it. Examples: `z-image-turbo`, `wan2.2-5b`.
 
-- `examples`: what it learns from. So far, `pictures`.
+- `examples`: what it learns from: `["pictures"]`, `["videos"]` or both.
 - `gpu_memory`, `memory`: as under `[run]`, but for training.
 - `source`: what to train, if that's not the same as what `[run]` uses.
 - `steps`: how long to train.
 - `save_every`: after how many steps to keep a version, and make the test pictures.
 - `seconds`: how long a step takes, to say beforehand how long it will be.
-- `try`: the test pictures to make.
+- `try`: the tests to make, to compare the versions.
+- `[train.toolkit]`: what [AI Toolkit](https://github.com/ostris/ai-toolkit) is told about this model, by its own names. Each
+  part (`model`, `datasets`, `train`, `sample`, `network`) is added to what `servers/train/server.py` usually says. It needs at
+  least `model = { arch = "<what AI Toolkit calls this kind>" }`. A file can be `<maker>/<name>@<commit>/<file>`, and is
+  fetched from Hugging Face.

@@ -1,7 +1,7 @@
 # LoRAs: teach a model something new
 
 A LoRA is a small file that teaches a model something new, such as a way of drawing. It works only with the
-model it was made for. So far, only `z-image` can use them or be taught.
+model it was made for. So far, `z-image` (pictures) and `wan-small` (videos) can use them and be taught.
 
 ## Use one
 
@@ -10,7 +10,7 @@ ai image "a lighthouse in a storm" --lora pixel-art
 ai image "a lighthouse in a storm" --lora pixel-art:0.7   # a little weaker
 ```
 
-In a session from the menu, `/lora` picks one, and it's used until you change it. Nothing is fetched before
+`ai video` takes it too. In a session from the menu, `/lora` picks one, and it's used until you change it. Nothing is fetched before
 that. Each is a small file in its model's folder, such as
 `models/z-image-turbo/loras/pixel-art/lora.toml`:
 
@@ -61,6 +61,9 @@ Put 15 to 30 pictures in a folder. What they have in common is what it learns, s
 - Leave out poor ones: a few good pictures work better than many mixed ones.
 - Crop out frames, borders and signatures, or it paints those as well.
 
+For `wan-small`, they can be videos of a few seconds too, or both. Pictures teach it a look, and videos also teach it
+how something moves. It learns from 2 seconds of each, at 24 pictures a second.
+
 Only use pictures that you may use, and don't teach it a person who hasn't agreed.
 
 ### 2. Describe each one
@@ -96,11 +99,11 @@ after it's done, and what wasn't fetched by then is lost.
 
 ### 4. Choose the best version
 
-Everything goes in `~/ai-output/z-image-turbo/loras/<name>/`, so it never reaches git:
+Everything goes in `~/ai-output/<model>/loras/<name>/`, so it never reaches git:
 
 | File | What it is |
 |---|---|
-| `compare.jpg` | all the test pictures, a row for each step, as above |
+| `compare.jpg` | all the tests, a row for each step, as above. For videos, it's the middle of each: the videos are beside it |
 | `step-02000.safetensors` | the LoRA at that step |
 | `lora.toml` | which of those to use |
 
@@ -119,7 +122,8 @@ ai backup z-image/klee               # copy it to where [backup] says
 ai backup z-image/klee --from s3     # bring it back, on any computer
 ```
 
-### Another kind of model
+### Another model
 
-The steps are the same for a voice, music or video, but none of those is set up yet. Each needs a `[train]` section
-and a small server that does the training: see [`models/README.md`](../models/README.md).
+Usually that's a `[train]` section in its `model.toml`, and no code. The server that does the training is the same for
+every model: [AI Toolkit](https://github.com/ostris/ai-toolkit), which can train most models for pictures and videos.
+See [`models/README.md`](../models/README.md). Voice, music and text aren't set up: those need more than that.

@@ -28,7 +28,7 @@ from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 from connect import saver
-from connect.catalog import full_name, output_folder
+from connect.catalog import full_name, makes, output_folder
 from connect.ec2 import account, aws, find_saver
 from connect.place import ask
 from connect.rented import RentError
@@ -43,6 +43,7 @@ EXAMPLES = """\
 examples:
   ai backup qwen4-35b                            the model and its server, to where [backup] says
   ai backup --all                                everything that isn't there yet. It says what it costs first
+  ai backup --check                              what would still work if you had nothing but the copies
   ai backup qwen4-35b --to drive --only server   just one of them
   ai backup deepseek-v4.1-flash --to s3 --frozen
   ai backup z-image/pixel-art --to s3            one of its LoRAs
@@ -285,12 +286,15 @@ def save(catalog: dict[str, Any], arguments: list[str]) -> int:
     places = catalog.get("storage", {})
     parser.add_argument("models", nargs="*", metavar="model")
     parser.add_argument("--all", action="store_true", help="every model here, and every LoRA")
+    parser.add_argument("--check", action="store_true", help="what would still work with only the copies")
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--to", choices=places, help="which storage to copy to (default: what [backup] says)")
     which.add_argument("--from", dest="back", choices=places, help="bring back a LoRA that you trained")
     parser.add_argument("--only", choices=["model", "server"], help="default: both")
     parser.add_argument("--frozen", action="store_true", help="at Amazon: far cheaper, but slow to get back")
     args = parser.parse_args(arguments)
+    if args.check:
+        return saved(catalog, alone=True)
     if bool(args.models) == args.all or (args.all and args.back):
         parser.error("which model? Or --all")
     try:
@@ -482,9 +486,10 @@ def _save_here(storage: Storage, jobs: list[Job]) -> int:
     return 0
 
 
-def saved(catalog: dict[str, Any]) -> int:
-    """List what each storage has."""
+def saved(catalog: dict[str, Any], alone: bool = False) -> int:
+    """List what each storage has, or what could still be done with those `alone`."""
     problems, kept, looked = [], set(), set()
+    say = (lambda *_: None) if alone else print
     for name, entry in catalog.get("storage", {}).items():
         try:
             storage = Storage(name, entry)
@@ -492,7 +497,7 @@ def saved(catalog: dict[str, Any]) -> int:
         except RentError as error:
             problems.append(f"can't look in {name}: {error}")
             continue
-        print(f"{name} ({storage.at})")
+        say(f"{name} ({storage.at})")
         looked.add(name)
         lists = [path for path in files if path.endswith("/SAVED.json") or _is_server(path)]
         with ThreadPoolExecutor(8) as pool:
@@ -522,14 +527,20 @@ def saved(catalog: dict[str, Any]) -> int:
                     kept.add((name, model, what))
                 else:
                     notes.append("another version, so it isn't used")
-            print(f"  {model:24} {what:7} {', '.join(notes)}")
+            say(f"  {model:24} {what:7} {', '.join(notes)}")
         if not contents:
-            print("  nothing yet")
+            say("  nothing yet")
         if used:
             total = sum(files[file][0] for file in used if file in files)
-            print(f"  The servers share layers, so together they take {total / 1e9:.1f} GB.")
+            say(f"  The servers share layers, so together they take {total / 1e9:.1f} GB.")
         if unused := [size for file, (size, _) in files.items() if _is_layer(file) and file not in used]:
-            print(f"  No server uses {len(unused)} files in servers/layers/ ({sum(unused) / 1e9:.1f} GB).")
+            say(f"  No server uses {len(unused)} files in servers/layers/ ({sum(unused) / 1e9:.1f} GB).")
+    if alone:
+        for storage in sorted(looked):
+            _still_works(catalog, storage, {(model, what) for place, model, what in kept if place == storage})
+        for problem in problems:
+            print(f"ai backup: {problem}", file=sys.stderr)
+        return bool(problems)
     try:
         for storage, missing in _missing(catalog, kept).items():
             if storage in looked:
@@ -545,6 +556,33 @@ def saved(catalog: dict[str, Any]) -> int:
     for problem in problems:
         print(f"ai backups: {problem}", file=sys.stderr)
     return bool(problems)
+
+
+def _still_works(catalog: dict[str, Any], storage: str, kept: set[tuple[str, str]]) -> None:
+    """What this storage is enough for, if nothing could be downloaded any more."""
+    on_amazon = catalog["storage"][storage]["at"].startswith("s3://")
+    print(f"With only {storage}, {'a rented AWS machine' if on_amazon else 'this computer'} could run:")
+    found, partly = [], []
+    for name in everything(catalog):
+        if "/" in name:
+            continue
+        parts = [part for part in PARTS if _job(catalog, name, part)]
+        have = [part for part in parts if (name, part) in kept]
+        if have == parts:
+            loras = [
+                lora
+                for lora in catalog["models"][name].get("loras", {})
+                if (f"loras/{name}/{lora}", "model") in kept
+            ]
+            needs = catalog["models"][name]["run"].get("gpu_memory")
+            notes = [makes(catalog, name)] + [f"needs a {needs} GB GPU"] * bool(needs and not on_amazon)
+            notes += [f"with {', '.join(loras)}"] * bool(loras)
+            found.append(f"  {name:24} {', '.join(notes)}")
+        elif have:
+            partly.append(f"{name} (no {' or '.join(part for part in parts if part not in have)})")
+    print("\n".join(found) or "  nothing yet: a model needs both its files and its server")
+    if partly:
+        print(f"  Not complete: {', '.join(partly)}")
 
 
 def _missing(catalog: dict[str, Any], kept: set[tuple[str, str, str]]) -> dict[str, list[str]]:
