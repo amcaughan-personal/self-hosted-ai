@@ -255,6 +255,7 @@ def test_a_models_own_settings_come_before_the_usual_ones(trainer, repo):
     request = repo["models"]["wan2.2-5b"]["train"] | {"begin": "Ink."}
     [process] = trainer["settings"]("/model", request)["config"]["process"]
     assert process["datasets"][0]["num_frames"] == 49 and process["datasets"][0]["caption_ext"] == "txt"
+    assert process["sample"]["neg"] == ""  # AI Toolkit's own is False, which stopped Wan
 
 
 def test_videos_are_examples_too(tmp_path, monkeypatch):

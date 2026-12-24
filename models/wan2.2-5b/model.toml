@@ -28,9 +28,9 @@ loras = true
 [train]
 examples = ["pictures", "videos"] # pictures teach it a look, and videos how something moves too
 gpu_memory = 48
-steps = 2000
-save_every = 500
-seconds = 2.5 # a step, including the tests: a guess, until it has been tried
+steps = 1000 # 600 were enough for the style of one cartoon, from 14 clips
+save_every = 250
+seconds = 2.7 # a step, including the tests
 try = [
   "a cat walks along a red roof",
   "a clown rides a bicycle through a park",

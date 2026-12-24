@@ -94,6 +94,7 @@ def settings(model, request):
             "sample_every": request["save_every"],
             "width": 1024,
             "height": 1024,
+            "neg": "",  # what to avoid. Without it, a model that asks for this stops
             "prompts": [f"{request['begin']} {what}" for what in request["try"]],
             "seed": 42,
             "walk_seed": False,
