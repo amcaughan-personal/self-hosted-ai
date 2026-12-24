@@ -2,8 +2,8 @@
 model it was made for. So each is in its model's folder: models/<model>/loras/<name>/lora.toml
 says where it comes from. Those that `ai train` made are in the output folder instead, in the same way.
 
-This computer gets the file, from a storage or Hugging Face, and has the model's server get it too, or sends
-it over the connection (servers/incoming.py). So that's the same wherever the model runs."""
+This computer gets the file, from a storage (storage.py) or Hugging Face, and has the model's server get it
+too, or sends it over the connection (servers/incoming.py). So that's the same wherever the model runs."""
 
 import hashlib
 import json
@@ -21,12 +21,11 @@ from typing import Any, BinaryIO, NamedTuple
 from connect.catalog import Connection, output_folder
 from connect.progress import working
 from connect.serving import SERVERS
-from connect.storage import get_saved, is_published
+from connect.storage import CACHE, get_saved, is_published, locate
 
 TRAINER = "-train"  # how the name of the server that teaches a model ends
 UNFINISHED = ".training"  # in a LoRA's folder until it's done: which training its files are from
 NONE = "none"  # what to pick for no LoRA
-CACHE = Path.home() / ".cache/self-hosted-ai/loras"
 
 BEFORE = re.compile(r"^(base_model\.model\.|diffusion_model\.|transformer\.)")  # each tool adds its own
 HALVES = {
@@ -82,10 +81,8 @@ def _file(catalog: dict[str, Any], name: str, entry: dict[str, Any]) -> tuple[Pa
     storage that has this version, or else from Hugging Face."""
     source = entry["source"]
     if not is_published(source):
-        file = entry["folder"] / Path(source).expanduser()
-        if not file.is_file():
-            raise ValueError(f"the LoRA {name} should be at {file}, but it isn't there")
-        return file, ""
+        with working(f"Getting the LoRA {name}"):
+            return locate(catalog, name, entry), ""
     folder = CACHE / name / source.rpartition("@")[2]
     if not folder.is_dir():
         folder.parent.mkdir(parents=True, exist_ok=True)

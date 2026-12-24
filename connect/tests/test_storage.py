@@ -3,13 +3,17 @@ test_copies.py how what's saved is used."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
 import pytest
 from folders import write
 
+from connect import storage
+
 SOURCE = "maker/model@" + "a" * 40
+BACKUP = {"models": "drive", "servers": ["drive", "gone"], "loras": "drive"}
 MODEL = {"run": {"source": SOURCE, "gpu_memory": 1}}
 
 
@@ -26,7 +30,13 @@ def ai(tmp_path):
     }
     write(
         tmp_path,
-        {"output": str(tmp_path / "out"), "storage": storage, "archive": {"huge": SOURCE}, "models": models},
+        {
+            "output": str(tmp_path / "out"),
+            "storage": storage,
+            "backup": BACKUP,
+            "archive": {"huge": SOURCE},
+            "models": models,
+        },
     )
     for name, source in {"ink": SOURCE, "own": "~/own.safetensors"}.items():
         (tmp_path / "models/big/loras" / name).mkdir(parents=True)
@@ -107,7 +117,7 @@ def test_the_list_says_whats_saved_and_what_isnt(ai, tmp_path):
     assert "big                      model   2.0 GB\n" in listed.stdout
     assert "stranger                 model   2.0 GB, no model here uses it" in listed.stdout
     assert "small                    server  0.0 GB\n" in listed.stdout
-    assert "Not saved: big (server), big/ink (LoRA), big/own (LoRA)\n" in listed.stdout
+    assert "Not in drive: big (server), big/ink (LoRA), big/own (LoRA)\n" in listed.stdout
     assert "can't look in gone" in listed.stderr and listed.returncode == 1
 
 
@@ -144,3 +154,65 @@ def test_a_lora_of_your_own_can_be_saved_and_brought_back(ai, tmp_path):
     assert not trained.exists()
     for name in ("big/ink", "big/nothing", "big"):
         assert ai("save", name, "--from", "drive").returncode == 1
+
+
+def set_backup(tmp_path, text):
+    config = tmp_path / "config.toml"
+    before = re.sub(r'(?m)^"backup" = .*$', "", config.read_text().partition("[backup]")[0])
+    config.write_text(f"{before}\n[backup]\n{text}\n")
+
+
+def test_each_thing_goes_where_backup_says(ai, tmp_path):
+    set_backup(tmp_path, 'servers = ["drive", "gone"]')
+    assert "gone isn't there" in ai("save", "small").stderr
+    (tmp_path / "nowhere").mkdir()
+    assert ai("save", "small").returncode == 0
+    assert (tmp_path / "drive/servers/small.json").exists() and (
+        tmp_path / "nowhere/servers/small.json"
+    ).exists()
+
+    set_backup(tmp_path, 'servers = "drive"\nsmall = []')
+    assert "nothing under [backup] says where to save small" in ai("save", "small").stderr
+    set_backup(tmp_path, 'smal = "drive"')
+    assert "[backup] has smal, which isn't a model" in ai("save", "small").stderr
+    assert "[backup] has smal" in ai("saved").stderr
+    set_backup(tmp_path, 'servers = "moon"')
+    assert "[backup] has moon, which isn't a storage" in ai("save", "small").stderr
+
+
+def test_all_of_it_needs_a_person(ai, tmp_path):
+    keep_model(tmp_path)
+    set_backup(tmp_path, 'models = "drive"\nservers = "drive"\n"big/ink" = []\nloras = "drive"')
+    done = ai("save", "--all")
+    assert "only a person can agree" in done.stderr and done.returncode == 1
+    assert "Skipped: the LoRA big/own should be at" in done.stderr
+    assert re.search(
+        r"big +server +about 10.0 GB\n +small +server +about 10.0 GB\nTo drive: 20 GB\n", done.stdout
+    )
+    assert not (tmp_path / "drive/servers").exists()
+
+    set_backup(tmp_path, 'models = "drive"')
+    assert "Everything is saved" in ai("save", "--all").stdout
+    assert ai("save").returncode == 2 and ai("save", "big", "--all").returncode == 2
+
+
+def test_a_lora_thats_kept_in_a_storage_isnt_copied_there_again(ai, tmp_path):
+    (tmp_path / "drive/mine.safetensors").write_text("mine")
+    (tmp_path / "models/big/loras/own/lora.toml").write_text('source = "drive:mine.safetensors"')
+    assert "big/own" not in ai("saved").stdout
+    assert "nothing under [backup]" in ai("save", "big/own").stderr
+
+
+@pytest.mark.parametrize("agrees", [True, False])
+def test_a_person_is_asked_before_a_machine_is_rented(tmp_path, monkeypatch, capsys, agrees):
+    rented = []
+    monkeypatch.setattr(storage.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(storage.sys.stderr, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(storage, "ask", lambda question: agrees)
+    monkeypatch.setattr(storage, "aws", lambda *_, **__: "{}")
+    monkeypatch.setattr(storage, "_size", lambda *_: 100e9)
+    monkeypatch.setattr(storage.saver, "rent", lambda jobs, *_: rented.extend(jobs))
+    catalog = {"storage": {"s3": {"at": "s3://bucket"}}, "models": {"big": MODEL | {"folder": tmp_path}}}
+    done = storage.save(catalog, ["big", "--to", "s3", "--only", "model"])
+    assert "To s3: 100 GB, about $2.30 a month" in capsys.readouterr().out
+    assert (done, len(rented)) == ((0, 1) if agrees else (1, 0))

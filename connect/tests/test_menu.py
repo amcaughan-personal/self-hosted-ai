@@ -128,3 +128,24 @@ def test_teaching_a_model(tmp_path):
     chosen, shown = press(ENTER, catalog=catalog, up=[("home", Up("painter-train", True, "$1"))])
     assert chosen == str(["train", "painter", "ink", "here"])
     assert "Go back to training ink" in shown and "Continue with" not in shown
+
+
+@pytest.mark.parametrize(
+    ("keys", "chosen"),
+    [
+        ([ENTER, ENTER], ["backup", "--all"]),
+        ([ENTER, DOWN, ENTER], ["backup", "--all", "--to", "s3"]),
+        ([DOWN, ENTER, UP, ENTER], ["backup", "brush", "--to", "mine"]),
+        ([UP, ENTER, ENTER], ["backup", "brush/ink"]),
+        ([DOWN, ENTER, LEFT, UP, ENTER, ENTER], ["backup", "--all"]),
+    ],
+)
+def test_backing_something_up(keys, chosen):
+    painter = CATALOG["models"]["painter"] | {
+        "alias": "brush",
+        "run": {"source": "x", "gpu_memory": 1},
+        "loras": {"ink": {"source": "x"}},
+    }
+    storages = {"s3": {"at": "s3://bucket"}, "mine": {"at": "~/loras"}}
+    catalog = CATALOG | {"models": CATALOG["models"] | {"painter": painter}, "storage": storages}
+    assert press(UP, UP, UP, ENTER, *keys, catalog=catalog)[0] == str(chosen)

@@ -21,6 +21,10 @@ TYPE = "c6in.xlarge"  # about $0.25 an hour with its disk. x86, like the servers
 IMAGE = "resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
 
 
+class TooMany(ValueError):
+    pass
+
+
 def rent(jobs: list[tuple[Job, list[str]]], storage: Storage, frozen: bool) -> None:
     """Start it, with a deadline, and leave it to work."""
     script = _boot_script(jobs, storage, frozen)
@@ -98,5 +102,5 @@ def _boot_script(jobs: list[tuple[Job, list[str]]], storage: Storage, frozen: bo
         ]
     )
     if len(script) > 16_000:
-        raise ValueError("that's too many at once for one machine: save fewer")
+        raise TooMany("that's too many at once for one machine: save fewer")
     return script

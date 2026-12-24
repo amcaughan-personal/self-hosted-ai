@@ -3,14 +3,17 @@
 Open models can be withdrawn, and so can the servers that run them. To keep a copy of either:
 
 ```bash
-ai backup qwen4-35b --to s3                  # the model and its server
-ai backup qwen4-35b --to s3 --only server    # or one of them
-ai backup z-image/pixel-art --to s3          # one of its LoRAs, or one that you trained
-ai backups                                   # what's saved, where, and what isn't
+ai backup qwen4-35b                  # the model and its server
+ai backup qwen4-35b --only server    # or one of them
+ai backup z-image/pixel-art          # one of its LoRAs, or one that you trained
+ai backup --all                      # everything that isn't saved yet. It says what that costs, and asks
+ai backups                           # what's saved, where, and what isn't
 ```
 
-`s3` is a **storage**, one of the places listed in `config.toml`. Add your own there, or in
-`~/.config/ai/config.toml`:
+*Back something up* in the [menu](menu.md) does the same. Nothing is saved until you ask.
+
+It goes to a **storage**: a folder, a drive or a bucket. `s3` is the one that's in `config.toml`. Add your own
+there, or in `~/.config/ai/config.toml`, which isn't in git:
 
 ```toml
 [storage.drive]                                          # a folder
@@ -20,6 +23,25 @@ at = "/mnt/drive/ai"
 at = "https://s3.us-west-004.backblazeb2.com/my-bucket"
 profile = "backblaze"                                    # whose keys to use, from ~/.aws/credentials
 ```
+
+## What goes where
+
+`[backup]`, in the same files, says which storage each thing goes to. `--to <storage>` is for something else, once.
+
+```toml
+[backup]
+models = "s3"
+servers = "s3"
+loras = ["drive", "s3"]    # more than one is fine
+wan-big = "drive"          # one model, with its server, can differ. [] is for not at all
+"z-image/klee" = "drive"   # and so can one LoRA
+```
+
+`ai backups` lists what each storage should have and doesn't.
+
+A LoRA can also be used straight from a storage: see [LoRAs](loras.md#where-one-comes-from).
+
+## How copies are used
 
 A model that starts looks for its files and its server separately, in each storage in turn, and uses a copy
 only if it's of the exact version here. What none of them has comes from where it's published.

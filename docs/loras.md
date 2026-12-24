@@ -19,11 +19,27 @@ source = "tarn59/pixel_art_style_lora_z_image_turbo@0a5092d1619664d94a5a36784f92
 begin = "Pixel art style."   # if its maker says that prompts have to start with something
 ```
 
-It comes from one of your [storages](backups.md) if `ai backup z-image/pixel-art --to s3` has put it there, and
-otherwise from Hugging Face, always in that exact version. `source` can also be a file on this computer. Most
-LoRAs made with [ai-toolkit](https://github.com/ostris/ai-toolkit) work. For another kind, `ai` says that it
-can't use it. Check the licence of each one you add. To keep one to yourself, hide it from git as you would a
+Most LoRAs made with [ai-toolkit](https://github.com/ostris/ai-toolkit) work. For another kind, `ai` says that
+it can't use it. Check the licence of each one you add. To keep one to yourself, hide it from git as you would a
 model: `echo '*' > models/<model>/loras/<name>/.gitignore`.
+
+### Where one comes from
+
+| `source` | Where that is |
+|---|---|
+| `"<maker>/<name>@<commit>"` | Hugging Face, in that exact version. `huggingface:` in front is optional |
+| `"mine:klee.safetensors"` | a file in one of your [storages](backups.md): a folder, a drive or a bucket |
+| `"step-02000.safetensors"` | a file beside `lora.toml`, or anywhere on this computer |
+
+So for a folder of your own that git doesn't see, put this in `~/.config/ai/config.toml`:
+
+```toml
+[storage.mine]
+at = "~/loras"
+```
+
+One from Hugging Face is taken from a storage instead if `ai backup` has put it there. For the other two, a
+`sha256 = "<checksum>"` line in `lora.toml` makes `ai` refuse any other file. `sha256sum <file>` prints it.
 
 ## Train one
 
@@ -99,7 +115,7 @@ It uses the last one. If an earlier one looks better, put its name after `source
 The folder is the only copy, so save the version that it uses if you'd miss it:
 
 ```bash
-ai backup z-image/klee --to s3       # copy it to a storage
+ai backup z-image/klee               # copy it to where [backup] says
 ai backup z-image/klee --from s3     # bring it back, on any computer
 ```
 

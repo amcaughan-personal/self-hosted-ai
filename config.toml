@@ -8,8 +8,16 @@
 #            a folder, such as on an external drive: "/mnt/drive/ai"
 #   profile  for another company's: whose keys to use, from ~/.aws/credentials
 # Rented AWS machines use the buckets at Amazon. This computer uses the rest: copying out of Amazon costs money.
+# A LoRA can come from one too: `source = "<storage>:<path>"` in its lora.toml.
 [storage.s3]
 at = "s3://self-hosted-ai-models-{account}"
+
+# Which storage each thing goes to, when `ai backup` isn't told. Nothing is saved until you run that. A list is for
+# more than one, and [] for none. One model or LoRA can have a line of its own: wan-big = "drive".
+[backup]
+models = "s3"
+servers = "s3"
+loras = "s3"
 
 # A place that serves models: anything that speaks the OpenAI chat API.
 #   base_url  where it is
