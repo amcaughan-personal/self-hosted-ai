@@ -27,7 +27,9 @@ API, a key, and the model's name there. Some words mean one thing here:
 | How an agent is started | `agents.py` |
 | What a session may cost | `meter.py`, and `price` and `limit` under `[hosted.<backend>]` in `model.toml` |
 | The menu | `menu.py` (what it asks), `picker.py` (drawing lists), `session.py` (what stays open afterwards), `progress.py` (the line that turns) |
-| A new kind of thing to make | `music.py` is the smallest example. Also `actions.py`, `KINDS` in `menu.py`, `example` in `place.py`, and in `__main__.py` a function, `MAKERS`, `HELP` and `_models` |
+| A new kind of thing to make | `music.py` is the smallest example. Also `actions.py`, `KINDS` in `menu.py`, `example` in `place.py`, in `__main__.py` a function and `MAKERS`, and in `help.py` `HELP`, `COMMANDS` and `models` |
+| What a model can be told | `[options]` in its `model.toml`. No code. How that works: `options.py` |
+| `ai help` | `help.py` |
 | A LoRA | `docs/loras.md`, and `models/z-image-turbo/loras/`. No code |
 | Training LoRAs | `training.py`, `[train]` in `model.toml`, and the model's `train/`, a server of its own. Example: `models/z-image-turbo/train` |
 | How LoRAs work | `lora.py`, `servers/incoming.py` (how a server takes files), and `loras` under `[run]` in `model.toml` |

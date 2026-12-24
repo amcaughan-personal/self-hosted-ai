@@ -9,9 +9,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from connect import options
+
 # What a model.toml can have. The first line is about choosing it.
 SECTIONS = {"folder", "alias", "about", "makes", "default", "does", "context"}
-SECTIONS |= {"run", "prompt", "settings", "choices", "hosted", "train"}
+SECTIONS |= {"run", "prompt", "options", "hosted", "train"}
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,10 @@ def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
             raise ValueError(
                 f"models/{name}/model.toml has {', '.join(sorted(unknown))}: see models/README.md"
             )
+        try:
+            options.check(model)
+        except ValueError as error:
+            raise ValueError(f"models/{name}/model.toml: {error}. See models/README.md") from None
         if model.get("run", {}).get("loras"):
             trained = output_folder(catalog).glob(f"{name}/loras/*/lora.toml")  # by `ai train`
             files = sorted(trained) + sorted(folder.glob(f"models/{name}/loras/*/lora.toml"))

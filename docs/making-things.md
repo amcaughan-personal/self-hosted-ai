@@ -15,13 +15,13 @@ When it says it's ready, ask for as many as you like. Each takes a few seconds, 
 ```bash
 ai image "a red fox in snow"
 ai image "a red fox asleep in snow" --count 4
-ai image "a red fox in snow" --seed 7 --set num_inference_steps=20
+ai image "a red fox in snow" --seed 7 --num_inference_steps 20
 ```
 
 Without `--model`, it goes to the picture model that's running, or else the usual one. Speech and video
 work the same way. An agent uses the text model that's running, if there is one, but has no usual one.
 
-A model's usual settings are in `models/<name>/model.toml`; `--set` changes one for that picture. Each file also
+`ai help z-image` lists what else that model can be told, and how to get the best from it. Each file also
 holds its prompt, model, seed, size and settings, so you can make it again.
 
 To save them somewhere else every time, put this in `~/.config/ai/config.toml`. For just one, add
@@ -37,7 +37,7 @@ To change a picture you have, say what should be different:
 
 ```bash
 ai image "make the jacket red" --from me.png
-ai image "an oil painting of a harbour" --from photo.jpg --how redraw --set strength=0.8
+ai image "an oil painting of a harbour" --from photo.jpg --how redraw --strength 0.8
 ```
 
 `--from last` is the last picture you made. The first changes only what you ask, with `qwen-image-edit`. That

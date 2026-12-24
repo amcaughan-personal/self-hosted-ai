@@ -13,13 +13,11 @@ source = "Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6"
 gpu_memory = 48 # 24 is only enough for pictures up to 1024x1024
 loras = true
 
-[settings]
-num_inference_steps = 9 # what its makers recommend, like the next one
-guidance_scale = 0
-redraw = { strength = 0.8 } # up to 1, which keeps less. 0.6 barely changes it
-
-[choices]
-size = ["1024x1024", "1280x720", "720x1280"]
+[options] # what its makers recommend, where there's something usual
+size = { about = "width x height. Without it, 1024x1024 or the shape of --from", values = ["1024x1024", "1280x720", "720x1280"] }
+num_inference_steps = { about = "how many times it goes over the picture", usual = 9 }
+guidance_scale = { about = "how strictly it follows your words", usual = 0 }
+strength = { about = "up to 1, which keeps less of the picture. 0.6 barely changes it", usual = 0.8, for = "redraw" }
 
 [train]
 examples = "pictures"
@@ -32,4 +30,10 @@ try = [
   "a clown riding a bicycle",
   "a village by the sea with sailing boats",
   "an owl in a tree at night",
+]
+
+[prompt]
+tips = [
+  "Describe it at length, in plain sentences: 80 to 250 words work best",
+  "Say what you want, not what you don't: it can't take a list of things to avoid",
 ]

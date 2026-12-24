@@ -28,7 +28,7 @@ model: `echo '*' > models/<model>/loras/<name>/.gitignore`.
 ## Train one
 
 ```bash
-ai train z-image klee ~/pictures/klee
+ai train z-image klee ~/pictures/klee    # or `ai`, then "Teach a model something new"
 ai image "a lighthouse in a storm" --lora klee
 ```
 
@@ -96,7 +96,12 @@ It uses the last one. If an earlier one looks better, put its name after `source
 | It ignores what you ask for, or copies your pictures | It has learned too much: use an earlier step, or `--lora <name>:0.8` |
 | Something that you didn't want is in every picture | It's in your examples: take it out, or describe it |
 
-The folder is the only copy, so back it up yourself if you'd miss it: `ai backup` can't yet.
+The folder is the only copy, so save the version that it uses if you'd miss it:
+
+```bash
+ai backup z-image/klee --to s3       # copy it to a storage
+ai backup z-image/klee --from s3     # bring it back, on any computer
+```
 
 ### Another kind of model
 

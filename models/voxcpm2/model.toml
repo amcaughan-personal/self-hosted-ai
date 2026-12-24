@@ -10,4 +10,11 @@ source = "openbmb/VoxCPM2@7936080b41163874f38610f46f438e2c0757f9fd"
 gpu_memory = 24
 
 [prompt]
+tips = [
+  "Very short texts come out worse than a sentence or two",
+  "Each try is a little different: make two or three, and keep the best",
+]
 voice = "({voice}){text}" # how it's told what the voice should be like
+
+[options]
+voice = { about = "describe it, such as: an old sailor, gruff and slow" }

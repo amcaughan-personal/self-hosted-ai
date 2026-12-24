@@ -26,11 +26,11 @@ from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
 from connect.catalog import Connection, full_name, output_folder, short_name
 from connect.control import bring_up, dollars, stop, which
 from connect.files import ask
+from connect.lora import TRAINER, UNFINISHED
 from connect.progress import Working, working
 from connect.where import PLACES, resolve
 
 ENDINGS = {"pictures": (".png", ".jpg", ".jpeg", ".webp")}
-UNFINISHED = ".training"  # in its folder until it's done: which training the files there are from
 CAN_SET = ("steps", "save_every")
 START = 12  # minutes until it begins, usually
 LOOK = 5  # seconds between looks at it
@@ -49,9 +49,9 @@ def with_trainers(catalog: dict[str, Any]) -> dict[str, Any]:
         if how := entry.get("train"):
             run = {"source": entry["run"]["source"]}
             run |= {key: how[key] for key in ("source", "gpu_memory", "memory") if key in how}
-            trainers[f"{name}-train"] = {
+            trainers[f"{name}{TRAINER}"] = {
                 "folder": entry["folder"] / "train",
-                "alias": f"{short_name(catalog, name)}-train",
+                "alias": f"{short_name(catalog, name)}{TRAINER}",
                 "makes": "loras",
                 "run": run,
             }
@@ -88,7 +88,7 @@ def train(catalog: dict[str, Any], arguments: list[str]) -> Path | None:
     if hours > 12:
         raise ValueError(f"{how['steps']} steps would take about {minutes / 60:.0f} hours, which is too long")
     everything = with_trainers(catalog)
-    trainer = f"{model}-train"
+    trainer = f"{model}{TRAINER}"
     everything["models"][trainer]["run"]["hours"] = minutes / 60  # so that --rent can't be too little
     trainer, place = which(everything, trainer, args.on)
     count = len(request["examples"])
@@ -100,8 +100,11 @@ def train(catalog: dict[str, Any], arguments: list[str]) -> Path | None:
     if not bring_up(everything, trainer, place, hours, args.rent):
         return None
     folder = output_folder(catalog) / model / "loras" / args.name
+    again = [model, args.name, str(args.folder.resolve()), "--begin", request["begin"], "--on", place]
+    again += [part for what in request["try"] for part in ("--try", what)]
+    again += [part for name in CAN_SET for part in ("--set", f"{name}={request[name]}")]
     try:
-        _follow(resolve(everything, trainer, place), request, folder)
+        _follow(resolve(everything, trainer, place), request, folder, again)
     except KeyboardInterrupt, LostTouch:
         print(
             "It may still be training. To come back to it, run the same command again. Once it's done, its\n"
@@ -118,14 +121,15 @@ def train(catalog: dict[str, Any], arguments: list[str]) -> Path | None:
     return folder
 
 
-def _follow(connection: Connection, request: dict[str, Any], folder: Path) -> None:
-    """Send the examples if it doesn't have them, then fetch what it makes until it's done."""
+def _follow(connection: Connection, request: dict[str, Any], folder: Path, again: list[str]) -> None:
+    """Send the examples if it doesn't have them, then fetch what it makes until it's done. `again` is how
+    to ask for the same thing, for the menu."""
     folder.mkdir(parents=True, exist_ok=True)
     mark = folder / UNFINISHED
-    if not mark.is_file() or mark.read_text() != request["id"]:
+    if not mark.is_file() or json.loads(mark.read_text())["id"] != request["id"]:
         for old in folder.glob("step-*"):  # from a try that failed. New ones would be the same size
             old.unlink()
-        mark.write_text(request["id"])
+        mark.write_text(json.dumps({"id": request["id"], "arguments": again}))
     sending, sent, seen = None, 0, None
     answered = moved = time.monotonic()
     with working("Training") as line:

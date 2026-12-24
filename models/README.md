@@ -30,8 +30,7 @@ The first lines are for choosing it. Then a section for each other thing, and on
 | `[run]` | we run it: where it comes from, and what computer it needs |
 | `[hosted.<backend>]` | a company runs it: its name there, and its price |
 | `[prompt]` | how your words are put to it |
-| `[settings]` | what's sent with every request |
-| `[choices]` | the settings that the menu offers |
+| `[options]` | what else it can be told, such as the size |
 | `[train]` | how `ai train` teaches it something |
 
 It has `[run]`, `[hosted.<backend>]`, or both. It never names a place that rents machines, only what it needs, so a
@@ -69,6 +68,7 @@ new place can run every model that fits.
 
 **`[prompt]`**:
 
+- `tips`: how to get the best from it, a sentence for each. `ai help <model>` and the menu show them.
 - `voice`: for speech, how to put a description of the voice in the text, if that's how it's told.
 - `writer`: for video, a text model that turns your sentence into the prompt, for one that doesn't take
   plain sentences:
@@ -82,9 +82,20 @@ new place can run every model that fits.
   answer = "refined_prompt"  # where the finished prompt is in the JSON that it answers with
   ```
 
-**`[settings]`**: for one that doesn't write text. Those under the name of something it `does` are only for that.
+**`[options]`**: everything else that it can be told, for one that doesn't write text. The menu, `ai help` and the
+commands all come from this, so an option called `bpm` is `/bpm` in the menu and `--bpm` in a command. Use the
+name that the model's server has for it. Each can have:
 
-**`[choices]`**: the values to pick from, for some of the settings.
+- `about`: what it does, in a few words.
+- `usual`: what's sent if you don't say. Without it, nothing is, and the server decides.
+- `values`: some to pick from in the menu. Any other can be typed.
+- `for`: if it's only for one of the things that the model `does`, which one.
+
+```toml
+[options]
+size = { about = "width x height", values = ["1024x1024", "1280x720"] }
+strength = { about = "up to 1, which keeps less of the picture", usual = 0.8, for = "redraw" }
+```
 
 **`[train]`**, if `ai train` can make LoRAs for it. It needs `loras = true` too, and a `train/` folder, whose
 `server.py` makes `step-<n>.safetensors` and test pictures called `step-<n>-<which>.jpg`, and lists them in

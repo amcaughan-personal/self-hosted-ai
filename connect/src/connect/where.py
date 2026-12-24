@@ -8,6 +8,7 @@ from typing import Any
 from connect import local
 from connect.catalog import Connection, api_key, served
 from connect.ec2 import Ec2
+from connect.options import usual
 from connect.place import Place
 
 # By the name of the backend each starts. Free first.
@@ -53,7 +54,7 @@ def resolve(catalog: dict[str, Any], model: str, backend: str | None = None) -> 
         model_id=found[backend],
         context=min(context, entry.get("context", context)),
         api_key=api_key(backend, entry.get("key")),
-        settings=models[model].get("settings", {}),
+        settings=usual(models[model]),
         price=hosted.get("price", {}),
         limit=hosted.get("limit", Connection.limit),
         voice=models[model].get("prompt", {}).get("voice", ""),

@@ -18,11 +18,13 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, BinaryIO, NamedTuple
 
-from connect.catalog import Connection
+from connect.catalog import Connection, output_folder
 from connect.progress import working
 from connect.serving import SERVERS
 from connect.storage import get_saved, is_published
 
+TRAINER = "-train"  # how the name of the server that teaches a model ends
+UNFINISHED = ".training"  # in a LoRA's folder until it's done: which training its files are from
 NONE = "none"  # what to pick for no LoRA
 CACHE = Path.home() / ".cache/self-hosted-ai/loras"
 
@@ -45,6 +47,15 @@ class Lora(NamedTuple):
 def names(catalog: dict[str, Any], model: str) -> list[str]:
     """The LoRAs that there are for a model."""
     return list(catalog["models"][model].get("loras", {}))
+
+
+def training(catalog: dict[str, Any], trainer: str) -> tuple[str, list[str]] | None:
+    """What a server that trains is making, and the command that comes back to it. training.py notes them."""
+    folder = output_folder(catalog) / trainer.removesuffix(TRAINER) / "loras"
+    notes = sorted(folder.glob(f"*/{UNFINISHED}"), key=lambda path: path.stat().st_mtime)
+    if not trainer.endswith(TRAINER) or not notes:
+        return None
+    return notes[-1].parent.name, ["train", *json.loads(notes[-1].read_text())["arguments"]]
 
 
 def find(catalog: dict[str, Any], model: str, asked: str) -> Lora:

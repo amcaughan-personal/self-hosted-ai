@@ -7,3 +7,6 @@ default = true
 [run]
 source = "ggerganov/whisper.cpp@5359861c739e955e79d9a303bcbc70fb988958b1"
 gpu_memory = 0 # it needs no GPU, so any computer will do
+
+[options]
+language = { about = "such as en or de. Without it, it works it out" }

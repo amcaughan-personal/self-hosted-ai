@@ -21,7 +21,7 @@ CATALOG = {
     "models": {
         "director": {
             "makes": "video",
-            "settings": {"size": "9x9", "seconds": 5, "flow": 5.0},
+            "options": {"size": {"usual": "9x9"}, "seconds": {"usual": 5}, "flow": {"usual": 5.0}},
             "hosted": {"ec2": {"id": "d1"}},
             "does": ["new", "animate"],
         },
@@ -171,7 +171,7 @@ PLANNED = CATALOG | {
         | {
             "hosted": {"ec2": {"id": "p1"}},
             "prompt": {"writer": EXAMPLE["prompt"]["writer"] | {"model": "talker", "backend": "ec2"}},
-            "settings": {"seconds": 5, "fps": 24, "num_frames": 121},
+            "options": {"seconds": {"usual": 5}, "fps": {"usual": 24}, "num_frames": {"usual": 121}},
         },
     }
 }

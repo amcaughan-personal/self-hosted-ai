@@ -51,4 +51,7 @@ machine type. A Terraform plan doesn't check that.
 
 **A LoRA**, or training for another model: see [LoRAs](loras.md).
 
+**An option** of a model, such as its size, is a line under `[options]` in its `model.toml`. The menu, the help and
+the commands then have it.
+
 **An agent** needs nothing if it reads the three variables. Otherwise, add an adapter.

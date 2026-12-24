@@ -8,29 +8,34 @@ originals disappear. config.toml says where they can be, as `storage`. In each s
 servers/save.py writes them, and servers/storage.sh finds them again when a model starts."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 from connect import saver
-from connect.catalog import full_name
+from connect.catalog import full_name, output_folder
 from connect.ec2 import account, aws, find_saver
 from connect.rented import RentError
 from connect.serving import SERVERS, serving
 
+OWN = "sha256:"  # how the version of a LoRA of our own begins, which has no commit
 EXAMPLES = """\
 examples:
   ai backup qwen4-35b --to s3                    the model and its server
   ai backup qwen4-35b --to drive --only server   just one of them
   ai backup deepseek-v4.1-flash --to s3 --frozen
   ai backup z-image/pixel-art --to s3            one of its LoRAs
+  ai backup z-image/ink --from s3                bring back one that you trained
 
 config.toml lists the storages, and how to add one. For one at Amazon, this rents a small machine that
 does the copying (about $0.25 an hour) and deletes itself. For any other, this computer does it.
@@ -44,6 +49,8 @@ class Job(NamedTuple):
     source: str = ""  # of the model, or nothing if this is its server
     serving: str = ""  # how to build its server, from serving.py
     build: str = ""  # and which build that is
+    own: Path | None = None  # a LoRA that's only here: its file
+    begin: str = ""  # and what a prompt for it starts with
 
     @property
     def image(self) -> str:
@@ -103,7 +110,7 @@ class Storage:
         try:
             if self.is_folder:
                 return json.loads((Path(self.at) / path).read_text())
-            return json.loads(self._aws("s3", "cp", f"s3://{self.bucket}/{self.prefix}{path}", "-"))
+            return json.loads(self._aws("s3", "cp", self._address(path), "-"))
         except OSError, RentError, ValueError:
             return {}
 
@@ -112,8 +119,21 @@ class Storage:
         if self.is_folder:
             shutil.copytree(Path(self.at) / path, folder, dirs_exist_ok=True)
         else:
-            address = f"s3://{self.bucket}/{self.prefix}{path}"
-            self._aws("s3", "sync", "--only-show-errors", address, folder)
+            self._aws("s3", "sync", "--only-show-errors", self._address(path), folder)
+
+    def put(self, file: Path, path: str) -> None:
+        """Copy a file from this computer into it."""
+        if self.is_folder:
+            whole = Path(self.at) / path
+            whole.parent.mkdir(parents=True, exist_ok=True)
+            part = whole.with_name(f"{whole.name}.unfinished")
+            shutil.copyfile(file, part)
+            part.replace(whole)
+        else:
+            self._aws("s3", "cp", "--only-show-errors", str(file), self._address(path))
+
+    def _address(self, path: str) -> str:
+        return f"s3://{self.bucket}/{self.prefix}{path}"
 
 
 def is_published(source: str) -> bool:
@@ -139,12 +159,18 @@ def _job(catalog: dict[str, Any], name: str, part: str) -> Job | None:
     model, _, lora = name.removeprefix("loras/").partition("/")
     if lora:
         model = full_name(catalog, model)
-        source = catalog["models"].get(model, {}).get("loras", {}).get(lora, {}).get("source")
-        if not source:
+        entry = catalog["models"].get(model, {}).get("loras", {}).get(lora)
+        if not entry:
             raise ValueError(f"{model} has no LoRA {lora!r}")
-        if not is_published(source):
-            raise ValueError(f"{name} is only a file here, {source}, so copy it yourself")
-        return Job(f"loras/{model}/{lora}", source=source) if part == "model" else None
+        if part != "model":
+            return None
+        where, source = f"loras/{model}/{lora}", entry["source"]
+        if is_published(source):
+            return Job(where, source=source)
+        file = entry["folder"] / Path(source).expanduser()
+        if not file.is_file():
+            raise ValueError(f"the LoRA {model}/{lora} should be at {file}, but it isn't there")
+        return Job(where, source=_checksum(file), own=file, begin=entry.get("begin", ""))
     run = catalog["models"].get(name, {}).get("run", {})
     archive = catalog.get("archive", {})
     if "source" not in run and name not in archive:
@@ -163,18 +189,69 @@ def _job(catalog: dict[str, Any], name: str, part: str) -> Job | None:
     return Job(name, serving=how, build=build)
 
 
+def _checksum(file: Path) -> str:
+    with file.open("rb") as content:
+        return f"{OWN}{hashlib.file_digest(content, 'sha256').hexdigest()}"
+
+
+def _save_own(storage: Storage, job: Job) -> None:
+    """The version of a LoRA that's in use, and what's needed to use it. SAVED.json is last, as in save.py."""
+    size = job.own.stat().st_size
+    print(f"Copying {job.model} to {storage.name} ({size / 1e6:.0f} MB)...", flush=True)
+    with tempfile.TemporaryDirectory() as folder:
+        about, listing = Path(folder) / "lora.toml", Path(folder) / "SAVED.json"
+        about.write_text(
+            f"source = {json.dumps(job.own.name)}\nbegin = {json.dumps(job.begin, ensure_ascii=False)}\n"
+        )
+        listing.write_text(json.dumps({"source": job.source, "bytes": size}))
+        storage.put(job.own, f"{job.model}/{job.own.name}")
+        for file in (about, listing):
+            storage.put(file, f"{job.model}/{file.name}")
+    print(f"Saved {job.model}.")
+
+
+def _get_own(catalog: dict[str, Any], storage: Storage, name: str) -> None:
+    """Bring one back, to where `ai train` put it."""
+    model, _, lora = name.partition("/")
+    model = full_name(catalog, model)
+    if not re.fullmatch(r"\w[\w-]*", lora):
+        raise ValueError(f"only a LoRA of your own has to be brought back, as <model>/<name>, and not {name}")
+    folder = output_folder(catalog) / model / "loras" / lora
+    if folder.exists() or lora in catalog["models"].get(model, {}).get("loras", {}):
+        raise ValueError(f"{name} is here already")
+    source = storage.read(f"loras/{model}/{lora}/SAVED.json").get("source", "")
+    if not source.startswith(OWN):
+        raise ValueError(f"{storage.name} has no LoRA of your own called {name}")
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder.parent) as whole:
+        storage.copy(f"loras/{model}/{lora}", whole)
+        (Path(whole) / "SAVED.json").unlink()
+        file = Path(whole) / tomllib.loads((Path(whole) / "lora.toml").read_text())["source"]
+        if _checksum(file) != source:
+            raise RuntimeError(f"the copy of {name} in {storage.name} isn't what was saved")
+        shutil.copytree(whole, folder)
+    print(f"{name} is back, in {folder}")
+
+
 def save(catalog: dict[str, Any], arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="ai backup", epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     places = catalog.get("storage", {})
     parser.add_argument("models", nargs="+", metavar="model")
-    parser.add_argument("--to", required=True, choices=places, help="which storage")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--to", choices=places, help="which storage to copy to")
+    which.add_argument("--from", dest="back", choices=places, help="bring back a LoRA that you trained")
     parser.add_argument("--only", choices=["model", "server"], help="default: both")
     parser.add_argument("--frozen", action="store_true", help="at Amazon: far cheaper, but slow to get back")
     args = parser.parse_args(arguments)
     try:
-        storage = Storage(args.to, places[args.to])
+        chosen = args.to or args.back
+        storage = Storage(chosen, places[chosen])
+        if args.back:
+            for name in args.models:
+                _get_own(catalog, storage, name)
+            return 0
         if args.frozen and not storage.at_amazon:
             raise ValueError(f"only a storage at Amazon can freeze copies, and {storage.name} isn't")
         jobs = []
@@ -185,6 +262,10 @@ def save(catalog: dict[str, Any], arguments: list[str]) -> int:
             if not any(found):
                 raise ValueError(f"{name} has no {args.only} of its own to save")
             jobs += [job for job in found if job and _is_needed(storage, job)]
+        for job in jobs:
+            if job.own:  # it's small, and only here
+                _save_own(storage, job)
+        jobs = [job for job in jobs if not job.own]
         if not jobs:
             return 0
         if storage.at_amazon:
@@ -255,7 +336,9 @@ def saved(catalog: dict[str, Any]) -> int:
             try:
                 job = _job(catalog, model, what)
             except ValueError:
-                notes.append("no model here uses it")
+                is_own = str(content.get("source", "")).startswith(OWN)
+                back = f"not here. To bring it back: ai backup {model.removeprefix('loras/')} --from {name}"
+                notes.append(back if is_own else "no model here uses it")
             else:
                 key = "build" if is_server else "source"
                 if job and content.get(key) == getattr(job, key):
@@ -272,8 +355,8 @@ def saved(catalog: dict[str, Any]) -> int:
         if (parts := [p for p in ("model", "server") if _job(catalog, model, p) and (model, p) not in kept])
     ]
     for model, entry in catalog["models"].items():
-        for name, lora in entry.get("loras", {}).items():
-            if is_published(lora["source"]) and (f"loras/{model}/{name}", "model") not in kept:
+        for name in entry.get("loras", {}):
+            if (f"loras/{model}/{name}", "model") not in kept:
                 missing.append(f"{model}/{name} (LoRA)")
     if missing:
         print(f"Not saved: {', '.join(missing)}")

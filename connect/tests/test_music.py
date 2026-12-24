@@ -14,7 +14,7 @@ def music(monkeypatch, tmp_path):
     """Runs it, and gives the files and what the server was sent."""
     server = Server(lambda: "tune", loading=0)
     models = {"tune": {"makes": "music", "does": ["new", "song"], "hosted": {"home": {"id": "tune"}}}}
-    models["tune"]["settings"] = {"seconds": 60, "bpm": 90}
+    models["tune"]["options"] = {"seconds": {"usual": 60}, "bpm": {"usual": 90}, "beats": {"values": ["3"]}}
     catalog = {"backends": {"home": {"base_url": server.address}}, "models": models}
 
     def run(*arguments):
@@ -32,6 +32,13 @@ def test_a_tune_is_saved_with_what_made_it(music):
     expected = {"model": "tune", "input": "Slow jazz", "response_format": "wav"}
     assert sent == expected | {"seconds": 60, "bpm": 70, "seed": 7}
     assert b'"prompt": "Slow jazz"' in first.read_bytes()
+
+
+def test_each_option_of_a_model_is_one_of_the_command_too(music, capsys):
+    _, [(_, sent)] = music("jazz", "--bpm", "70", "--beats", "4", "--set", "swing=0.5")
+    assert (sent["bpm"], sent["beats"], sent["swing"]) == (70, "4", 0.5)  # this one is text
+    said = capsys.readouterr().err
+    assert "tune doesn't list swing for this" in said and "bpm" not in said
 
 
 def test_a_song_sends_the_words_in_a_file(music, tmp_path):

@@ -8,19 +8,23 @@ source = "Wan-AI/Wan2.2-T2V-A14B-Diffusers@5be7df9619b54f4e2667b2755bc6a756675b5
 gpu_memory = 48
 memory = 64
 
-[settings] # what its makers use
-size = "1280x720"
-seconds = 5 # the longest it's made for
-fps = 16
-num_inference_steps = 40
-guidance_scale = 4.0 # for the first part of the work, on the layout and movement
-guidance_scale_2 = 3.0 # for the rest, on detail
-boundary_ratio = 0.875
-flow_shift = 12.0
+[prompt]
+tips = [
+  "Say what moves, and how the camera moves, not only what's there",
+]
+
+[options] # what its makers use
+size = { about = "width x height. The last is about five times quicker", usual = "1280x720", values = ["1280x720", "720x1280", "832x480"] }
+seconds = { about = "how long. It's made for 5 at most", usual = 5, values = [2, 3, 5] }
+fps = { about = "pictures a second", usual = 16 }
+num_inference_steps = { about = "how many times it goes over it. Fewer is quicker, and rougher", usual = 40 }
+guidance_scale = { about = "how strictly it follows your words, in the first part: layout and movement", usual = 4.0 }
+guidance_scale_2 = { about = "the same for the rest: detail", usual = 3.0 }
+boundary_ratio = { about = "where the first part ends", usual = 0.875 }
+flow_shift = { about = "higher works more on the movement, lower on the detail", usual = 12.0 }
+
 # What to avoid, in its makers' own words, which it was made with: garish or overexposed, frozen, blurred, subtitles,
 # grey, low quality, extra fingers, badly drawn hands and faces, deformed, messy or crowded, walking backwards.
-negative_prompt = "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
-
-[choices]
-size = ["1280x720", "720x1280", "832x480"] # the last is about five times quicker
-seconds = [2, 3, 5]
+[options.negative_prompt]
+about = "what to avoid. It's used to its makers' own list, in Chinese"
+usual = "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"

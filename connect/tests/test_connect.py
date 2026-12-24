@@ -11,8 +11,10 @@ from botocore.exceptions import EndpointConnectionError
 from folders import write
 
 from connect import __main__ as cli
+from connect import help
+from connect.actions import can
 from connect.agents import launch, launch_task
-from connect.catalog import load_catalog, served
+from connect.catalog import load_catalog, makes, served
 from connect.drill import check, connections, drill
 from connect.where import places, resolve
 
@@ -137,10 +139,10 @@ def test_the_repo_has_one_default_for_each_thing_that_models_make():
 
 def test_your_settings_say_where_pictures_go(tmp_path):
     def saves_in():
-        command = [sys.executable, "-m", "connect", "help"]
+        command = [sys.executable, "-m", "connect", "help", "settings"]
         env = {k: v for k, v in os.environ.items() if k != "AI_CONFIG"} | {"HOME": str(tmp_path)}
         text = subprocess.run(command, env=env, capture_output=True, text=True).stdout
-        return re.search(r"where to save it \(default: (.*)/<model>\)", text)[1]
+        return re.search(r"are saved \(now (.*)\)", text)[1]
 
     assert saves_in() == f"{tmp_path}/ai-output"
     config = tmp_path / ".config/ai/config.toml"
@@ -153,9 +155,35 @@ def test_help_lists_what_there_is_and_agents_keep_their_own(tmp_path):
     for args in (["help"], ["--help"]):
         run = ai(tmp_path, *args)
         assert run.returncode == 0
-        assert "small hosted, home" in run.stdout
-        assert "https://api.example.com/v1" in run.stdout
+        assert "ai help <model>" in run.stdout
+    assert "small hosted, home" in ai(tmp_path, "models").stdout == ai(tmp_path, "help", "models").stdout
+    assert "https://api.example.com/v1" in ai(tmp_path, "help", "settings").stdout
+    assert "no command or model called nothing" in ai(tmp_path, "help", "nothing").stderr
+    assert "ai help image" in ai(tmp_path, "image").stderr
+    for topic in ("train", "backup", "ec2", "exec", "agents", "drill"):
+        assert f"ai {topic if topic != 'agents' else '<agent>'}" in ai(tmp_path, "help", topic).stdout
     assert "usage: " in ai(tmp_path, sys.executable, "--help").stdout
+
+
+def test_help_says_what_each_model_in_the_repo_can_be_told():
+    catalog = load_catalog(REPO)
+    for name, entry in catalog["models"].items():
+        shown = help.about(catalog, name, REPO, REPO)
+        for option, details in entry.get("options", {}).items():
+            assert details["about"] in shown and f"--{option}" in shown
+            assert details.get("for") in (None, *can(catalog, name))
+        assert all(tip in shown for tip in entry.get("prompt", {}).get("tips", []))
+        if makes(catalog, name) != "text":
+            assert "options" in entry
+    assert "z-image:" in help.about(catalog, "image", REPO, REPO)
+    assert "wan-big:" not in help.about(catalog, "image", REPO, REPO)
+
+
+@pytest.mark.parametrize(("option", "why"), [({"count": {}}, "called count"), ({"size": {"x": 1}}, "has x")])
+def test_an_option_that_cannot_work_is_an_error(tmp_path, option, why):
+    write(tmp_path, {"models": {"a": {"options": option}}})
+    with pytest.raises(ValueError, match=rf"models/a/model.toml: .*{why}"):
+        load_catalog(tmp_path)
 
 
 def test_every_model_in_the_repo_resolves_on_every_backend(monkeypatch):

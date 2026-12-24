@@ -24,7 +24,10 @@ def ai(tmp_path):
         "small": small,
         "rented": {"hosted": {"api": {"id": "x"}}},
     }
-    write(tmp_path, {"storage": storage, "archive": {"huge": SOURCE}, "models": models})
+    write(
+        tmp_path,
+        {"output": str(tmp_path / "out"), "storage": storage, "archive": {"huge": SOURCE}, "models": models},
+    )
     for name, source in {"ink": SOURCE, "own": "~/own.safetensors"}.items():
         (tmp_path / "models/big/loras" / name).mkdir(parents=True)
         (tmp_path / "models/big/loras" / name / "lora.toml").write_text(f'source = "{source}"')
@@ -104,7 +107,7 @@ def test_the_list_says_whats_saved_and_what_isnt(ai, tmp_path):
     assert "big                      model   2.0 GB\n" in listed.stdout
     assert "stranger                 model   2.0 GB, no model here uses it" in listed.stdout
     assert "small                    server  0.0 GB\n" in listed.stdout
-    assert "Not saved: big (server), big/ink (LoRA)\n" in listed.stdout
+    assert "Not saved: big (server), big/ink (LoRA), big/own (LoRA)\n" in listed.stdout
     assert "can't look in gone" in listed.stderr and listed.returncode == 1
 
 
@@ -113,5 +116,31 @@ def test_a_lora_is_saved_beside_the_models(ai, tmp_path):
     keep_model(tmp_path, "loras/big/ink")
     assert "already has loras/big/ink's model" in ai("save", "big/ink", "--to", "drive").stdout
     assert "loras/big/ink            model   2.0 GB\n" in ai("saved").stdout
-    assert "copy it yourself" in ai("save", "big/own", "--to", "drive").stderr
     assert "nothing says" not in ai("saved").stderr
+
+
+def test_a_lora_of_your_own_can_be_saved_and_brought_back(ai, tmp_path):
+    assert "but it isn't there" in ai("save", "big/own", "--to", "drive").stderr
+    trained = tmp_path / "out/big/loras/fox"
+    trained.mkdir(parents=True)
+    (trained / "step-00002.safetensors").write_text("new")
+    (trained / "step-00001.safetensors").write_text("old")
+    (trained / "lora.toml").write_text('source = "step-00002.safetensors"\nbegin = "A föx."')
+    assert "Saved loras/big/fox" in ai("save", "big/fox", "--to", "drive").stdout
+    assert "already has loras/big/fox" in ai("save", "big/fox", "--to", "drive").stdout
+    assert "loras/big/fox            model   0.0 GB\n" in ai("saved").stdout
+    assert "is here already" in ai("save", "big/fox", "--from", "drive").stderr
+
+    shutil.rmtree(trained)
+    assert "To bring it back: ai backup big/fox --from drive" in ai("saved").stdout
+    assert "big/fox is back" in ai("save", "big/fox", "--from", "drive").stdout
+    assert {file.name for file in trained.iterdir()} == {"lora.toml", "step-00002.safetensors"}
+    assert (trained / "step-00002.safetensors").read_text() == "new"
+    assert "fox" in (trained / "lora.toml").read_text() or "föx" in (trained / "lora.toml").read_text()
+
+    shutil.rmtree(trained)
+    (tmp_path / "drive/loras/big/fox/step-00002.safetensors").write_text("bad")
+    assert "isn't what was saved" in ai("save", "big/fox", "--from", "drive").stderr
+    assert not trained.exists()
+    for name in ("big/ink", "big/nothing", "big"):
+        assert ai("save", name, "--from", "drive").returncode == 1
