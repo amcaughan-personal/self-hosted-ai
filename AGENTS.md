@@ -25,6 +25,7 @@ API, a key, and the model's name there. Some words mean one thing here:
 | Starting and stopping, and asking before paying | `control.py`. It's the only file that does, for every place |
 | What stays connected in the background | `background.py` |
 | How an agent is started | `agents.py` |
+| Our own agent, for a computer without another | `small_agent.py`. It also has to work alone, on Python 3.9, so it imports nothing of ours |
 | What a session may cost | `meter.py`, and `price` and `limit` under `[hosted.<backend>]` in `model.toml` |
 | The menu | `menu.py` (what it asks), `picker.py` (drawing lists), `session.py` (what stays open afterwards), `progress.py` (the line that turns) |
 | A new kind of thing to make | `music.py` is the smallest example. Also `actions.py`, `KINDS` in `menu.py`, `example` in `place.py`, in `__main__.py` a function and `MAKERS`, and in `help.py` `HELP`, `COMMANDS` and `models` |

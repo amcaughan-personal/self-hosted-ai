@@ -16,6 +16,25 @@ it reads and writes ([prices](https://aws.amazon.com/bedrock/pricing/)). `ai` st
 a session that reaches $5; `--max-cost 1` changes that for one session. The account's budget, in
 personal-infra, sends an email at $30 and $50 a month.
 
+### Without OpenCode
+
+`ai agent` is a very small agent of our own, for a computer that has no better one yet. It can only run commands, and it
+shows you each one and asks first. `ai opencode` opens it too, if OpenCode isn't installed.
+
+```bash
+ai agent "install OpenCode, then check that it starts" --model kimi
+```
+
+It's [one file](../connect/src/connect/small_agent.py) that needs only Python 3.9 or newer, so it works without `ai` as
+well. Copy it to any computer, and say which model to use, from any company or on that computer:
+
+```bash
+export OPENAI_BASE_URL=http://localhost:11434/v1 OPENAI_API_KEY=none OPENAI_MODEL=gpt-oss:20b
+python3 small_agent.py "install OpenCode"
+```
+
+Read each command before you agree: it runs as you, with nothing to hold it back.
+
 ## In a script
 
 Nobody is there to be asked, so a script never rents anything unless it's told how much it may spend:
