@@ -45,7 +45,7 @@ def pair(module, down="lora_A", up="lora_B"):
 @pytest.fixture
 def catalog(tmp_path):
     loras = {
-        name: {"source": str(tmp_path / f"loras/{name}/painter.safetensors")}
+        name: {"folder": tmp_path, "source": str(tmp_path / f"loras/{name}/painter.safetensors")}
         for name in ("alpha", "empty", "ink", "kohya", "lost", "text")
     }
     loras["ink"]["begin"] = "In ink."

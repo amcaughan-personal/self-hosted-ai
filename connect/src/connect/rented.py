@@ -170,8 +170,9 @@ class Rented(ABC):
             hours = hours or HOURS
             if most is not None:
                 hours = min(hours, most * 100 / size.cents)
-                if hours < LEAST:
-                    least = self._dollars(size.type, LEAST)
+                needed = max(LEAST, catalog["models"][model]["run"].get("hours", 0))
+                if hours < needed:
+                    least = self._dollars(size.type, needed)
                     raise RentError(f"${most:.2f} is too little for {model}: it needs at least {least}")
             machine = self._launch(model, size, serving(catalog, model), hours)
         self._attach(catalog, machine)

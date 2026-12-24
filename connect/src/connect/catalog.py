@@ -11,7 +11,7 @@ from typing import Any
 
 # What a model.toml can have. The first line is about choosing it.
 SECTIONS = {"folder", "alias", "about", "makes", "default", "does", "context"}
-SECTIONS |= {"run", "prompt", "settings", "choices", "hosted"}
+SECTIONS |= {"run", "prompt", "settings", "choices", "hosted", "train"}
 
 
 @dataclass(frozen=True)
@@ -46,13 +46,21 @@ def load_catalog(folder: Path, own: Path | None = None) -> dict[str, Any]:
                 f"models/{name}/model.toml has {', '.join(sorted(unknown))}: see models/README.md"
             )
         if model.get("run", {}).get("loras"):
-            files = sorted(folder.glob(f"models/{name}/loras/*/lora.toml"))
-            model["loras"] = {file.parent.name: tomllib.loads(file.read_text()) for file in files}
+            trained = output_folder(catalog).glob(f"{name}/loras/*/lora.toml")  # by `ai train`
+            files = sorted(trained) + sorted(folder.glob(f"models/{name}/loras/*/lora.toml"))
+            model["loras"] = {
+                file.parent.name: {"folder": file.parent} | tomllib.loads(file.read_text()) for file in files
+            }
     taken = [*models, *(model["alias"] for model in models.values() if "alias" in model)]
     if twice := {name for name in taken if taken.count(name) > 1}:
         raise ValueError(f"more than one model is called {' and '.join(sorted(twice))}")
     order = sorted(models, key=lambda name: (not models[name].get("default"), name))
     return catalog | {"models": {name: models[name] for name in order}}
+
+
+def output_folder(catalog: dict[str, Any]) -> Path:
+    """Where what's made is saved."""
+    return Path(catalog.get("output", "~/ai-output")).expanduser()
 
 
 def full_name(catalog: dict[str, Any], name: str) -> str:

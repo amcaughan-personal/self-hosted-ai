@@ -1,5 +1,6 @@
 """What `ai image`, `ai speech` and the like share: asking a server for a file, and saving it."""
 
+import http.client
 import json
 import mimetypes
 import random
@@ -34,7 +35,7 @@ def ask(
             return response.read()
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"{connection.backend} refused: {error.read().decode()[:500]}") from None
-    except OSError as error:  # including a tunnel to a machine whose model is still loading
+    except (OSError, http.client.HTTPException) as error:  # such as a tunnel to one that's still loading
         raise RuntimeError(f"nothing answers at {connection.base_url} yet ({error})") from None
 
 

@@ -1,6 +1,6 @@
 """`--lora`: a small file that teaches a model something, such as a way of drawing. It works only with the
 model it was made for. So each is in its model's folder: models/<model>/loras/<name>/lora.toml
-says where it comes from.
+says where it comes from. Those that `ai train` made are in the output folder instead, in the same way.
 
 This computer gets the file, from a storage or Hugging Face, and has the model's server get it too, or sends
 it over the connection (servers/incoming.py). So that's the same wherever the model runs."""
@@ -61,16 +61,17 @@ def find(catalog: dict[str, Any], model: str, asked: str) -> Lora:
     if not entry:
         have = ", ".join(names(catalog, model)) or "none"
         raise ValueError(f"{model} has no LoRA {name!r} (it has: {have})")
-    file, published = _file(catalog, f"{model}/{name}", entry["source"])
+    file, published = _file(catalog, f"{model}/{name}", entry)
     _repack(file)
     return Lora(name, file, how_much, entry.get("begin", ""), published)
 
 
-def _file(catalog: dict[str, Any], name: str, source: str) -> tuple[Path, str]:
+def _file(catalog: dict[str, Any], name: str, entry: dict[str, Any]) -> tuple[Path, str]:
     """The file itself, and its address if it's published. One that is gets copied here once, from the first
     storage that has this version, or else from Hugging Face."""
+    source = entry["source"]
     if not is_published(source):
-        file = Path(source).expanduser()
+        file = entry["folder"] / Path(source).expanduser()
         if not file.is_file():
             raise ValueError(f"the LoRA {name} should be at {file}, but it isn't there")
         return file, ""

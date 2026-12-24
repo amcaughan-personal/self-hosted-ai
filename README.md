@@ -218,6 +218,31 @@ LoRAs made with [ai-toolkit](https://github.com/ostris/ai-toolkit) work. For ano
 can't use it. Check the licence of each one you add. To keep one to yourself, hide it from git as you would a
 model: `echo '*' > models/<model>/loras/<name>/.gitignore`.
 
+### Train a LoRA
+
+To teach `z-image` something new yourself, such as a way of drawing:
+
+1. Put 15 to 30 pictures of it in a folder. Varied ones work better than many that are alike.
+2. Beside each, write a sentence about what's in it: `03.txt` for `03.jpg`. Leave out the thing that you're
+   teaching. For a way of drawing, that's "a cat on a roof", not "a cat on a roof in ink".
+3. Train it:
+
+```bash
+ai train z-image ink ~/pictures/ink
+ai image "a lighthouse in a storm" --lora ink
+```
+
+It asks before renting a machine, takes about an hour, and deletes the machine at the end. That costs about $2.
+You can close the terminal: the same command comes back to it. But do that soon, because the machine is
+deleted 30 minutes after it's done, and what wasn't fetched by then is lost.
+
+Everything goes in `~/ai-output/z-image-turbo/loras/ink/`, so it never reaches git. As it learns, it makes the
+same few pictures every 500 steps, and `compare.jpg` there shows them all. Too few steps change little, and
+too many only copy your pictures. It uses the last step. If an earlier one looks better, change `source` in
+`lora.toml` there. `ai train --help` has more options, such as your own test pictures.
+
+Only use pictures that you may use, and don't teach it a person who hasn't agreed.
+
 ### Make speech
 
 ```bash
