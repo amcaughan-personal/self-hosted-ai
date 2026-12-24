@@ -135,7 +135,7 @@ def _follow(connection: Connection, request: dict[str, Any], folder: Path) -> No
                 answered = time.monotonic()
                 if last.get("id") == request["id"]:
                     line.what = f"Training: step {last['step']} of {request['steps']}"
-                    new = _fetch(connection, folder, last["files"], line)
+                    new = _fetch(connection, folder, last["files"], len(request["try"]), line)
                     if last["state"] == "failed":
                         raise _Failed(last["why"])
                     if last["state"] == "done":
@@ -177,10 +177,11 @@ def _send(connection: Connection, request: dict[str, Any]) -> threading.Thread:
     return thread
 
 
-def _fetch(connection: Connection, folder: Path, files: dict[str, int], line: Working) -> bool:
-    """Get those that aren't here yet, the small ones first. Was there anything new?"""
+def _fetch(connection: Connection, folder: Path, files: dict[str, int], each: int, line: Working) -> bool:
+    """Get those that aren't here yet, the small ones first. Was there anything new? Each step makes
+    `each` test pictures, which arrive one by one."""
     missing = []
-    for name, size in sorted(files.items(), key=lambda each: each[1]):
+    for name, size in sorted(files.items(), key=lambda file: file[1]):
         path = folder / Path(name).name
         if not path.is_file() or path.stat().st_size != size:
             missing.append((path, size))
@@ -190,7 +191,8 @@ def _fetch(connection: Connection, folder: Path, files: dict[str, int], line: Wo
         part = path.with_suffix(".part")
         part.write_bytes(ask(connection, f"/made/{path.name}"))
         part.rename(path)
-    if any(path.suffix == ".jpg" for path, _ in missing):
+    pictures = sum(name.endswith(".jpg") for name in files)
+    if pictures % each == 0 and any(path.suffix == ".jpg" for path, _ in missing):  # all of that step's
         line.say(f"New test pictures: {_compare(folder)}")
     return bool(missing)
 
