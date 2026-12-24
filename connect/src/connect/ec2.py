@@ -156,7 +156,7 @@ def aws(*arguments: str, region: str | None = REGION) -> str:
             text=True,
         )
     except FileNotFoundError:
-        raise RentError("this needs the AWS CLI: see Start here in the README") from None
+        raise RentError("this needs the AWS CLI: see Set up in the README") from None
     if result.returncode:
         raise RentError(result.stderr.strip() or f"aws {arguments[0]} {arguments[1]} failed")
     return result.stdout.strip()
