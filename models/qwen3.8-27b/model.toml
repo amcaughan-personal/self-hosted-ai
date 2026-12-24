@@ -1,5 +1,5 @@
 alias = "qwen-small"
-about = "older than qwen-big, on a cheaper machine"
+about = "weaker than qwen-big, on a cheaper machine"
 context = 128000
 
 [run]

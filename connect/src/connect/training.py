@@ -1,8 +1,9 @@
 """`ai train`: teach a model something new, such as a way of drawing, from a folder of examples. The result
 is a LoRA, which `--lora <name>` uses (lora.py).
 
-A model that can be taught has [train] in its model.toml, and a train/ folder with the server that does
-it, which runs like any other (servers/custom.py). Here that's a model of its own, called <model>-train.
+A model that can be taught has [train] in its model.toml, which says how. The server that does it,
+servers/train, is the same for all of them, and runs like any other (servers/custom.py). Here that's a model
+of its own, called <model>-train.
 
 Training goes on if this computer loses touch, and the same command comes back to it. What it makes is
 fetched as it appears, because the machine is deleted at the end."""
@@ -28,9 +29,12 @@ from connect.control import bring_up, dollars, stop, which
 from connect.files import ask
 from connect.lora import TRAINER, UNFINISHED
 from connect.progress import Working, working
+from connect.serving import SERVERS
 from connect.where import PLACES, resolve
 
-ENDINGS = {"pictures": (".png", ".jpg", ".jpeg", ".webp")}
+ENDINGS = {"pictures": (".png", ".jpg", ".jpeg", ".webp"), "videos": (".mp4", ".mov", ".webm")}
+BIGGEST = 30e6  # bytes in a video, because the connection is slow
+TEST = re.compile(r"step-(\d+)-(\d+)\.(jpg|webp)")  # what it makes at each step, to compare
 CAN_SET = ("steps", "save_every")
 START = 12  # minutes until it begins, usually
 LOOK = 5  # seconds between looks at it
@@ -50,7 +54,7 @@ def with_trainers(catalog: dict[str, Any]) -> dict[str, Any]:
             run = {"source": entry["run"]["source"]}
             run |= {key: how[key] for key in ("source", "gpu_memory", "memory") if key in how}
             trainers[f"{name}{TRAINER}"] = {
-                "folder": entry["folder"] / "train",
+                "folder": SERVERS / "train",
                 "alias": f"{short_name(catalog, name)}{TRAINER}",
                 "makes": "loras",
                 "run": run,
@@ -78,6 +82,7 @@ def train(catalog: dict[str, Any], arguments: list[str]) -> Path | None:
         "steps": how["steps"],
         "save_every": how["save_every"],
         "try": getattr(args, "try") or how["try"],
+        "toolkit": how.get("toolkit", {}),
         "examples": _examples(args.folder, how["examples"]),
     }
     checksum = hashlib.sha256(json.dumps(request).encode()).hexdigest()
@@ -91,9 +96,9 @@ def train(catalog: dict[str, Any], arguments: list[str]) -> Path | None:
     trainer = f"{model}{TRAINER}"
     everything["models"][trainer]["run"]["hours"] = minutes / 60  # so that --rent can't be too little
     trainer, place = which(everything, trainer, args.on)
-    count = len(request["examples"])
+    count, kind = len(request["examples"]), " or ".join(how["examples"])
     print(
-        f"Training {short_name(catalog, model)} on {count} {how['examples']}, for {how['steps']} steps. "
+        f"Training {short_name(catalog, model)} on {count} {kind}, for {how['steps']} steps. "
         f"That's about {minutes:.0f} minutes in all.",
         file=sys.stderr,
     )
@@ -115,7 +120,7 @@ def train(catalog: dict[str, Any], arguments: list[str]) -> Path | None:
     except RuntimeError:
         stop(everything, place)
         raise
-    _finish(folder, request, count, how["examples"])
+    _finish(folder, request, count, kind)
     if stop(everything, place):
         print("The LoRA is here, but its machine may still be running: ai stop", file=sys.stderr)
     return folder
@@ -183,7 +188,7 @@ def _send(connection: Connection, request: dict[str, Any]) -> threading.Thread:
 
 def _fetch(connection: Connection, folder: Path, files: dict[str, int], each: int, line: Working) -> bool:
     """Get those that aren't here yet, the small ones first. Was there anything new? Each step makes
-    `each` test pictures, which arrive one by one."""
+    `each` tests, which arrive one by one."""
     missing = []
     for name, size in sorted(files.items(), key=lambda file: file[1]):
         path = folder / Path(name).name
@@ -195,23 +200,27 @@ def _fetch(connection: Connection, folder: Path, files: dict[str, int], each: in
         part = path.with_suffix(".part")
         part.write_bytes(ask(connection, f"/made/{path.name}"))
         part.rename(path)
-    pictures = sum(name.endswith(".jpg") for name in files)
-    if pictures % each == 0 and any(path.suffix == ".jpg" for path, _ in missing):  # all of that step's
-        line.say(f"New test pictures: {_compare(folder)}")
+    tests = [name for name in files if TEST.fullmatch(name)]
+    if len(tests) % each == 0 and any(TEST.fullmatch(path.name) for path, _ in missing):  # all of that step's
+        line.say(f"New tests: {_compare(folder)}")
     return bool(missing)
 
 
 def _compare(folder: Path, size: int = 384) -> Path:
-    """One picture of all the test pictures: a row for each step."""
+    """One picture of all the tests: a row for each step. A video's is from its middle."""
     found = {}
-    for path in folder.glob("step-*-*.jpg"):
-        _, step, number = path.stem.split("-")
-        found[int(step), int(number)] = path
+    for path in folder.iterdir():
+        if name := TEST.fullmatch(path.name):
+            found[int(name[1]), int(name[2])] = path
     steps = sorted({step for step, _ in found})
     sheet = Image.new("RGB", (size * max(number for _, number in found), size * len(steps)), "white")
     for (step, number), path in found.items():
         with Image.open(path) as picture:
-            sheet.paste(ImageOps.pad(picture, (size, size)), ((number - 1) * size, steps.index(step) * size))
+            picture.seek(getattr(picture, "n_frames", 1) // 2)
+            sheet.paste(
+                ImageOps.pad(picture.convert("RGB"), (size, size)),
+                ((number - 1) * size, steps.index(step) * size),
+            )
     draw = ImageDraw.Draw(sheet)
     for row, step in enumerate(steps):
         style = {"font_size": 24, "fill": "white", "stroke_width": 3, "stroke_fill": "black"}
@@ -234,19 +243,23 @@ def _finish(folder: Path, request: dict[str, Any], count: int, kind: str) -> Non
     (folder / UNFINISHED).unlink()
 
 
-def _examples(folder: Path, kind: str) -> list[dict[str, str]]:
+def _examples(folder: Path, kinds: list[str]) -> list[dict[str, str]]:
     """Each file, and what the text file beside it with the same name says is in it."""
     if not folder.is_dir():
         raise ValueError(f"there's no folder {folder}")
     found, silent = [], 0
+    kind, endings = " or ".join(kinds), [ending for each in kinds for ending in ENDINGS[each]]
     for file in sorted(folder.iterdir()):
-        if file.suffix.lower() in ENDINGS[kind]:
+        if file.suffix.lower() in endings:
             text = file.with_suffix(".txt")
             says = text.read_text().strip() if text.is_file() else ""
             silent += not says
-            found.append({"content": base64.b64encode(_smaller(file)).decode(), "says": says})
+            is_picture = file.suffix.lower() in ENDINGS["pictures"]
+            content = _smaller(file) if is_picture else _video(file)
+            ending = ".jpg" if is_picture else file.suffix.lower()
+            found.append({"kind": ending, "content": base64.b64encode(content).decode(), "says": says})
     if not found:
-        raise ValueError(f"{folder} has no {kind} ({', '.join(ENDINGS[kind])})")
+        raise ValueError(f"{folder} has no {kind} ({', '.join(endings)})")
     if silent:
         print(
             f"{silent} of the {len(found)} {kind} have no description. It learns better with a sentence\n"
@@ -267,6 +280,14 @@ def _smaller(file: Path) -> bytes:
     whole.thumbnail((1536, 1536))
     whole.save(content, "JPEG", quality=95)
     return content.getvalue()
+
+
+def _video(file: Path) -> bytes:
+    if file.stat().st_size > BIGGEST:
+        raise ValueError(
+            f"{file} is too big: cut it to a few seconds, or make it smaller ({BIGGEST / 1e6:.0f} MB)"
+        )
+    return file.read_bytes()
 
 
 def _changes(asked: list[str]) -> dict[str, int]:

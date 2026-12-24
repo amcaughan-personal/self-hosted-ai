@@ -1,6 +1,6 @@
 # The best that one 48 GB GPU can run.
 alias = "qwen-big"
-about = "the best at code of those we run ourselves"
+about = "the most powerful that you can run yourself"
 context = 128000
 
 [run]

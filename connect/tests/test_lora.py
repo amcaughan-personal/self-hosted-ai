@@ -324,3 +324,19 @@ def test_huggingface_can_be_named_too(tmp_path):
         )
     painter = load_catalog(tmp_path)["models"]["painter"]
     assert is_published(painter["run"]["source"]) and is_published(painter["loras"]["ink"]["source"])
+
+
+def test_parts_get_the_names_that_the_models_server_has(tmp_path):
+    names = load_catalog(INCOMING.parents[1])["models"]["wan2.2-5b"]["run"]["lora_names"]
+    parts = pair("diffusion_model.blocks.0.self_attn.q") | pair("diffusion_model.blocks.0.cross_attn.o")
+    parts |= pair("diffusion_model.blocks.10.ffn.0") | pair("diffusion_model.blocks.0.ffn.2")
+    parts |= pair("transformer.blocks.0.attn1.to_out.0") | pair("transformer.blocks.0.attn2.to_k")
+    start, config = lora._repack(write(tmp_path, parts), names)
+    modules = {
+        name.removeprefix("base_model.model.").rpartition(".lora_")[0] for name in json.loads(start[8:])
+    }
+    assert modules == {
+        *("blocks.0.attn1.to_q", "blocks.0.attn2.to_out", "blocks.10.ffn.net_0.proj", "blocks.0.ffn.net_2"),
+        *("blocks.0.attn1.to_out", "blocks.0.attn2.to_k"),
+    }
+    assert json.loads(config)["target_modules"] == ["net_2", "proj", "to_k", "to_out", "to_q"]

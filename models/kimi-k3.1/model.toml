@@ -1,6 +1,6 @@
 # Large open models, for real coding work: too big to run at home, but any host can serve them.
 alias = "kimi"
-about = "the most capable"
+about = "the most powerful, and the dearest"
 context = 128000
 
 [hosted.bedrock]

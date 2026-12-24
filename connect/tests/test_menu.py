@@ -115,7 +115,7 @@ def test_beginning_with_a_picture(tmp_path):
 
 
 def test_teaching_a_model(tmp_path):
-    models = {"painter": CATALOG["models"]["painter"] | {"train": {"examples": "pictures"}}}
+    models = {"painter": CATALOG["models"]["painter"] | {"train": {"examples": ["pictures"]}}}
     catalog = {"backends": {"home": {}}, "output": str(tmp_path), "models": models}
     keys = [DOWN, ENTER, "/nowhere\r", f"{tmp_path}\r", "two words\r", "ink\r"]
     chosen, shown = press(*keys, catalog=catalog)

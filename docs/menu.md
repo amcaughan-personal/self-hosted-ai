@@ -28,10 +28,10 @@ The first choice never costs or deletes anything by itself. The words on the rig
 ```
 Which model?
 
-  glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now      big; cheaper than kimi for short tasks
-> kimi        bedrock        $4.40 in, $22.00 out/mil  ready now      the most capable
-  gpt-oss     this computer                            free, slow     small and weak: for testing
-  qwen-big    rented (AWS)   $2.24 an hour             5-20 min wait  the best at code of those we run ourselves
+  glm-5       bedrock        $1.00 in, $3.20 out/mil   ready now      the best value for short tasks
+> kimi        bedrock        $4.40 in, $22.00 out/mil  ready now      the most powerful, and the dearest
+  gpt-oss     this computer                            free, slow     the weakest: for testing
+  qwen-big    rented (AWS)   $2.24 an hour             5-20 min wait  the most powerful that you can run yourself
 ```
 
 Each row is a model in one place, so one that runs in two has two rows. Then comes what it costs, and how soon

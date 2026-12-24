@@ -1,6 +1,6 @@
 # Makes videos, without sound: ai video. Slow: a clip can take most of an hour.
 alias = "wan-big"
-about = "the best looking; about 47 minutes each"
+about = "the best looking, but about 47 minutes each"
 makes = "video"
 
 [run]

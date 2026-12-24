@@ -201,10 +201,7 @@ def _image(
     model, backend, action = choose(catalog, "images", model, backend, args.start, args.how)
     learned = lora.find(catalog, model, args.lora) if args.lora else None
     connection = _maker(catalog, action, model, backend, args.set)
-    if learned:
-        args.prompt = f"{learned.begin} {args.prompt}".strip()
-        settings = connection.settings | {"lora": lora.send(connection, learned)}
-        connection = replace(connection, settings=settings)
+    connection, args.prompt = _with_lora(connection, learned, args.prompt)
     folder = args.out or output / connection.model
     what = "a picture" if args.count == 1 else f"{args.count} pictures"
     print(
@@ -214,6 +211,13 @@ def _image(
     return _show(
         image.make(connection, args.prompt, folder, args.start, args.size, args.count, args.seed), folder
     )
+
+
+def _with_lora(connection: Connection, learned: lora.Lora | None, prompt: str) -> tuple[Connection, str]:
+    if not learned:
+        return connection, prompt
+    settings = connection.settings | {"lora": lora.send(connection, learned)}
+    return replace(connection, settings=settings), f"{learned.begin} {prompt}".strip()
 
 
 def _speech(
@@ -272,14 +276,19 @@ def _video(
     parser.add_argument("--size")
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--plan")
+    parser.add_argument("--lora")
     args = _parse(parser, catalog, "video", arguments)
     args.start = _picture(args.start, output)
     model, backend, action = choose(catalog, "video", model, backend, args.start, args.how)
+    learned = lora.find(catalog, model, args.lora) if args.lora else None
     if not args.plan and "writer" in catalog["models"].get(model, {}).get(
         "prompt", {}
     ):  # before renting a machine for it
         args.plan = _plan(catalog, model, args.prompt, args.seconds, args.start)
     connection = _maker(catalog, action, model, backend, args.set)
+    connection, args.prompt = _with_lora(connection, learned, args.prompt)
+    if learned and args.plan:
+        args.plan = f"{learned.begin} {args.plan}".strip()
     asked = {"size": args.size, "seconds": args.seconds}
     settings = connection.settings | {name: value for name, value in asked.items() if value}
     if args.seconds and "num_frames" in settings:  # for a model that has to be told both
@@ -438,9 +447,10 @@ def _train(catalog: dict[str, Any], arguments: list[str]) -> int:
     print(folder)
     _in_windows(folder)
     model, name = folder.parents[1].name, folder.name
+    command = next(kind[2] for kind in menu.KINDS if kind[0] == makes(catalog, model))
     print(
         f"compare.jpg there shows each step. If an earlier one looks better, change `source` in lora.toml.\n"
-        f'To use it: ai image "a red fox" --model {short_name(catalog, model)} --lora {name}',
+        f'To use it: ai {command} "a red fox" --model {short_name(catalog, model)} --lora {name}',
         file=sys.stderr,
     )
     return 0

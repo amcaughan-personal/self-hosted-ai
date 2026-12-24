@@ -43,7 +43,8 @@ def look(name):
     return {"step": 1, "files": {name: len(content) for name, content in dict(files).items()}}
 """
 TRAIN = {
-    "examples": "pictures",
+    "examples": ["pictures", "videos"],
+    "toolkit": {"model": {"arch": "paint"}},
     "gpu_memory": 48,
     "steps": 4,
     "save_every": 2,
@@ -118,7 +119,7 @@ def test_a_folder_of_pictures_becomes_a_lora(catalog, control, pictures, tmp_pat
     folder = training.train(catalog, ["paint", "ink", pictures, "--begin", "Ink.", "--rent", "3"])
     assert folder == tmp_path / "out/painter/loras/ink"
     assert control == [("painter-train", "ec2", 1, 3.0), "ec2"]  # started, then stopped
-    assert "1 of the 2 pictures have no description" in capsys.readouterr().err
+    assert "1 of the 2 pictures or videos have no description" in capsys.readouterr().err
     asked = json.loads((tmp_path / "server/asked.json").read_text())
     assert [example["says"] for example in asked["examples"]] == ["a boat", ""]
     assert (asked["begin"], asked["steps"], asked["try"]) == ("Ink.", 4, ["a cat"])
@@ -194,7 +195,7 @@ def test_it_gives_up_when_nothing_happens(catalog, control, pictures, monkeypatc
         (["writer", "ink", "."], r"writer can't be trained \(these can: paint\)"),
         (["paint", "a/b", "."], "can't be a name"),
         (["paint", "ink", "nowhere"], "no folder"),
-        (["paint", "ink", "empty"], "has no pictures"),
+        (["paint", "ink", "empty"], "has no pictures or videos"),
         (["paint", "ink", ".", "--set", "rank=8"], "for one of: steps, save_every"),
         (["paint", "ink", ".", "--set", "steps=1"], "from 1 to 1"),
         (["paint", "ink", "pictures", "--set", "steps=9999"], "too long"),
@@ -223,7 +224,8 @@ def test_every_model_that_can_be_trained_has_a_server_for_it(repo):
     for name in trainers:
         assert len(serving(everything, name)) < 6000  # AWS takes 16 KB for everything a machine starts with
         how = repo["models"][name.removesuffix("-train")]["train"]
-        assert how["examples"] in training.ENDINGS
+        assert set(how["examples"]) <= training.ENDINGS.keys()
+        assert how["toolkit"]["model"]["arch"]
         assert repo["models"][name.removesuffix("-train")]["run"]["loras"]
 
 
@@ -232,12 +234,52 @@ def repo():
     return load_catalog(CUSTOM.parents[1])
 
 
-def test_z_images_trainer_says_what_it_has_made(repo, tmp_path, monkeypatch):
-    """AI Toolkit's own names for files, and its progress, as they are in a real run."""
-    code = (repo["models"]["z-image-turbo"]["folder"] / "train/server.py").read_text()
+@pytest.fixture
+def trainer():
+    code = (CUSTOM.parent / "train/server.py").read_text()
     code = re.sub(r"^from huggingface_hub.*$", "", code, flags=re.MULTILINE)
-    trainer = {}
+    trainer = {"hf_hub_download": lambda *file, revision: f"{file} at {revision}"}
     exec(code, trainer)
+    return trainer
+
+
+def test_a_models_own_settings_come_before_the_usual_ones(trainer, repo):
+    how = repo["models"]["z-image-turbo"]["train"]
+    request = how | {"begin": "Ink."}
+    [process] = trainer["settings"]("/model", request)["config"]["process"]
+    assert process["model"]["arch"] == "zimage:turbo" and process["model"]["name_or_path"] == "/model"
+    assert process["model"]["assistant_lora_path"].endswith("at 654cd1bf8b3589d9442cb1c5e35221879e1af4f3")
+    assert (process["sample"]["sample_steps"], process["sample"]["width"]) == (9, 1024)
+    assert process["sample"]["prompts"][0] == "Ink. a cat asleep on a red roof"
+    assert process["datasets"][0]["resolution"] == [512, 768, 1024]
+    request = repo["models"]["wan2.2-5b"]["train"] | {"begin": "Ink."}
+    [process] = trainer["settings"]("/model", request)["config"]["process"]
+    assert process["datasets"][0]["num_frames"] == 49 and process["datasets"][0]["caption_ext"] == "txt"
+
+
+def test_videos_are_examples_too(tmp_path, monkeypatch):
+    (tmp_path / "1.MP4").write_bytes(b"film")
+    Image.new("RGB", (8, 8)).save(tmp_path / "2.png")
+    found = training._examples(tmp_path, ["pictures", "videos"])
+    assert [example["kind"] for example in found] == [".mp4", ".jpg"]
+    with pytest.raises(ValueError, match="has no pictures \\("):
+        (tmp_path / "2.png").unlink()
+        training._examples(tmp_path, ["pictures"])
+    monkeypatch.setattr(training, "BIGGEST", 3)
+    with pytest.raises(ValueError, match="too big"):
+        training._examples(tmp_path, ["videos"])
+
+
+def test_tests_that_are_videos_are_compared_by_their_middle(tmp_path):
+    frames = [Image.new("RGB", (64, 64), colour) for colour in ("red", "blue", "green")]
+    frames[0].save(tmp_path / "step-00500-1.webp", save_all=True, append_images=frames[1:], lossless=True)
+    with Image.open(training._compare(tmp_path)) as sheet:
+        red, _, blue = sheet.getpixel((200, 200))
+    assert blue > 200 > 50 > red
+
+
+def test_the_trainer_says_what_it_has_made(trainer, tmp_path):
+    """AI Toolkit's own names for files, and its progress, as they are in a real run."""
     trainer["MADE"], trainer["LOG"] = tmp_path / "made", tmp_path / "log"
     samples = tmp_path / "made/lora/samples"
     (samples / ".thumbs").mkdir(parents=True)
@@ -276,9 +318,6 @@ def test_a_file_that_was_cut_off_is_asked_for_again():
 def test_a_machine_is_not_rented_for_too_short_to_finish(catalog, pictures, tmp_path):
     """The whole command, with a pretend AWS."""
     install(tmp_path)
-    folder = tmp_path / "models/painter/train"
-    folder.mkdir()
-    (folder / "Dockerfile").touch()
 
     def ai(*arguments):
         return subprocess.run(

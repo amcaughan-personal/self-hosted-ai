@@ -1,6 +1,6 @@
 # A smaller one, for quicker tries. It can also start from a picture (--from).
 alias = "wan-small"
-about = "about 5 minutes each; can start from a picture"
+about = "the best value: about 5 minutes each; can start from a picture"
 makes = "video"
 default = true
 does = ["new", "animate"]
@@ -8,6 +8,39 @@ does = ["new", "animate"]
 [run]
 source = "Wan-AI/Wan2.2-TI2V-5B-Diffusers@b8fff7315c768468a5333511427288870b2e9635"
 gpu_memory = 48 # a clip takes about 30
+loras = true
+
+[run.lora_names] # what most LoRAs call its parts, and what its server does
+"self_attn.q" = "attn1.to_q"
+"self_attn.k" = "attn1.to_k"
+"self_attn.v" = "attn1.to_v"
+"self_attn.o" = "attn1.to_out"
+"cross_attn.q" = "attn2.to_q"
+"cross_attn.k" = "attn2.to_k"
+"cross_attn.v" = "attn2.to_v"
+"cross_attn.o" = "attn2.to_out"
+"ffn.0" = "ffn.net_0.proj"
+"ffn.2" = "ffn.net_2"
+"to_out.0" = "to_out"
+"ffn.net.0.proj" = "ffn.net_0.proj"
+"ffn.net.2" = "ffn.net_2"
+
+[train]
+examples = ["pictures", "videos"] # pictures teach it a look, and videos how something moves too
+gpu_memory = 48
+steps = 2000
+save_every = 500
+seconds = 2.5 # a step, including the tests: a guess, until it has been tried
+try = [
+  "a cat walks along a red roof",
+  "a clown rides a bicycle through a park",
+  "sailing boats leave a village by the sea",
+]
+
+[train.toolkit]
+model = { arch = "wan22_5b" }
+datasets = { resolution = [512, 768], num_frames = 49, fps = 24, shrink_video_to_frames = false, do_i2v = false }
+sample = { width = 832, height = 480, num_frames = 49, fps = 24, guidance_scale = 5, sample_steps = 25 }
 
 [prompt]
 tips = [

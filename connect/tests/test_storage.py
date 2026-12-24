@@ -237,3 +237,15 @@ def test_a_person_is_asked_before_a_machine_is_rented(tmp_path, monkeypatch, cap
     done = storage.save(catalog, ["big", "--to", "s3", "--only", "model"])
     assert "To s3: 100 GB, about $2.30 a month" in capsys.readouterr().out
     assert (done, len(rented)) == ((0, 1) if agrees else (1, 0))
+
+
+def test_what_would_work_with_only_the_copies(ai, tmp_path):
+    assert "With only drive, this computer could run:\n  nothing yet" in ai("backup", "--check").stdout
+    keep_model(tmp_path)
+    assert "Not complete: big (no server)" in ai("backup", "--check").stdout
+    ai("save", "big", "small", "--to", "drive")
+    (tmp_path / "drive/loras/big").mkdir(parents=True)
+    keep_model(tmp_path, "loras/big/ink")
+    done = ai("backup", "--check")
+    assert re.search(r"big +text, needs a 1 GB GPU, with ink\n +small +text\n", done.stdout)
+    assert "Not complete" not in done.stdout and "can't look in gone" in done.stderr
