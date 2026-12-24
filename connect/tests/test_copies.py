@@ -12,6 +12,7 @@ from connect.catalog import load_catalog
 from connect.serving import serving
 
 GPU_SH = Path(__file__).parents[2] / "servers" / "gpu.sh"
+PARTS = ["layers/abc.tar.zst", "m.tar.zst"]
 AMAZON = {"at": "s3://ours"}
 ELSEWHERE = {"at": "https://s3.example.com/theirs", "profile": "me"}
 FAKES = {
@@ -82,8 +83,10 @@ def save_server(tmp_path, folder, build=None):
     (tmp_path / "models/m/Dockerfile").write_text("FROM x")
     [now] = [li[6:] for li in serving(load_catalog(tmp_path), "m").splitlines() if li.startswith("build=")]
     (folder / "servers").mkdir(parents=True, exist_ok=True)
-    (folder / "servers/m.json").write_text(json.dumps({"build": build or now}))
-    (folder / "servers/m.tar.zst").write_text(build or now)
+    (folder / "servers/m.json").write_text(json.dumps({"build": build or now, "parts": PARTS}))
+    (folder / "servers/layers").mkdir(exist_ok=True)
+    for part, content in zip(PARTS, ((build or now)[:5], (build or now)[5:]), strict=True):
+        (folder / "servers" / part).write_text(content)
 
 
 def test_a_rented_machine_uses_both_copies(up, tmp_path):
@@ -127,6 +130,13 @@ def test_another_version_is_never_used(up, tmp_path):
     # Not even if its list is wrong.
     save_server(tmp_path, tmp_path / "drive")
     (tmp_path / "drive/servers/m.tar.zst").write_text("another")
+    assert "building the server" in up({"drive": {"at": "~/drive"}})[1]
+
+
+def test_a_server_with_a_missing_layer_isnt_used(up, tmp_path):
+    save_server(tmp_path, tmp_path / "drive")
+    assert "building" not in up({"drive": {"at": "~/drive"}})[1]
+    (tmp_path / "drive/servers" / PARTS[0]).unlink()
     assert "building the server" in up({"drive": {"at": "~/drive"}})[1]
 
 

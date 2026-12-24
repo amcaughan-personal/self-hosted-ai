@@ -58,6 +58,15 @@ has_server() { # <image>
   [ "$(docker image inspect -f '{{index .Config.Labels "build"}}' "$1" 2>/dev/null)" = "$build" ]
 }
 
+# Its parts, one after another, are the file that `docker load` reads. A missing one ends it early, and
+# then Docker refuses it.
+read_server() { # <list of its parts>
+  local part
+  grep -o '"[^"]*\.tar\.zst"' <<<"$1" | tr -d '"' | while read -r part; do
+    read_saved "servers/$part" </dev/null || return 1
+  done
+}
+
 build_server() { # <model> <image>
   local folder
   folder=$(mktemp -d)
@@ -76,7 +85,7 @@ get_server() { # <model> <image>
     listing=$(read_saved "servers/$1.json") || listing=""
     if [[ "$listing" == *"\"$build\""* ]]; then
       say "loading the server from $storage"
-      if read_saved "servers/$1.tar.zst" | docker load && has_server "$2"; then return 0; fi
+      if read_server "$listing" | docker load && has_server "$2"; then return 0; fi
     fi
     say "the server isn't in $storage, so looking further"
   done

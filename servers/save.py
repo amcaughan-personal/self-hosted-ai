@@ -8,8 +8,10 @@ A model's files are streamed, so this needs no disk space of its own, and each i
 matches the publisher's checksum. Run it again to carry on after a failure. The last thing written is
 SAVED.json, the list of files and checksums: without it, the copy isn't complete.
 
-A server is a Docker image, as one file, <name>.tar.zst, which `docker load` can read. <name>.json
-says which build of it that is, and is written last too.
+A server is a Docker image. Most share nearly all of their layers, so each layer is a file of its own,
+layers/<checksum>.tar.zst, saved once. <name>.tar.zst is the little that's left. <name>.json says which
+build it is and lists its `parts`, and is written last too. Those parts one after another are a file that
+Docker can read: cat <each part, in that order> | docker load
 
 A bucket is s3://<bucket>/<path> at Amazon, or https://<company's S3 address>/<bucket>/<path>.
 Needs Python 3.9, boto3 for a bucket, and for a server either zstd or Python 3.14.
@@ -19,10 +21,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import shutil
 import subprocess
 import sys
+import tarfile
+import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -126,18 +131,41 @@ with zstd.open(sys.stdout.buffer, "wb", options=options) as output:
 """
 
 
-def image_parts(image):
-    """A Docker image as a compressed file, in PART-sized pieces. Raises if that fails partway."""
-    compress = ["zstd", "-T0", "-q", "-c"] if shutil.which("zstd") else [sys.executable, "-c", ZSTD]
-    with (
-        subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE) as made,
-        subprocess.Popen(compress, stdin=made.stdout, stdout=subprocess.PIPE) as small,
-    ):
-        made.stdout.close()  # so that it stops if the other does
+def compressed(content):
+    """Compress it, in PART-sized pieces. Raises at the end if anything went wrong, so it isn't kept."""
+    command = ["zstd", "-T0", "-q", "-c"] if shutil.which("zstd") else [sys.executable, "-c", ZSTD]
+    problems = []
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as small:
+
+        def feed():
+            try:
+                with small.stdin:
+                    for piece in content:
+                        small.stdin.write(piece)
+            except Exception as error:
+                problems.append(error)
+
+        feeding = threading.Thread(target=feed, daemon=True)
+        feeding.start()
         while piece := small.stdout.read(PART):
             yield piece
-    if made.returncode or small.returncode:
-        raise OSError(f"couldn't save the image {image}")
+        feeding.join()
+    if problems:
+        raise problems[0]
+    if small.returncode:
+        raise OSError("couldn't compress it")
+
+
+def layer(tar, member):
+    """One layer, as it is in Docker's file. Its name is its checksum."""
+    yield member.tobuf(tarfile.GNU_FORMAT)
+    digest, content = hashlib.sha256(), tar.extractfile(member)
+    while chunk := content.read(1024 * 1024):
+        digest.update(chunk)
+        yield chunk
+    if digest.hexdigest() != member.name.rpartition("/")[2]:
+        raise ValueError(f"{member.name} isn't a whole layer (this needs Docker 25 or later)")
+    yield bytes(-member.size % tarfile.BLOCKSIZE)
 
 
 class Folder:
@@ -154,6 +182,11 @@ class Folder:
             while chunk := content.read(1024 * 1024):
                 digest.update(chunk)
         return digest.hexdigest() == file.checksum
+
+    def size(self, name):
+        """Of a file that's there. It's a whole one: write() gives it its name last."""
+        path = self.root / name
+        return path.stat().st_size if path.is_file() else None
 
     def write(self, name, pieces, size=None):
         path = self.root / name
@@ -182,9 +215,12 @@ class Bucket:
 
     def has(self, file):
         """Is it there? Only by size: `ai backup` never saves over another version."""
-        prefix = f"{self.prefix}/{file.path}"
-        found = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=prefix, MaxKeys=1).get("Contents", [])
-        return any(item["Key"] == prefix and item["Size"] == file.size for item in found)
+        return self.size(file.path) == file.size
+
+    def size(self, name):
+        key = f"{self.prefix}/{name}"
+        found = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=key, MaxKeys=1).get("Contents", [])
+        return next((item["Size"] for item in found if item["Key"] == key), None)
 
     def write(self, name, pieces, size=None):
         where = {"Bucket": self.bucket, "Key": f"{self.prefix}/{name}"}
@@ -246,17 +282,41 @@ def save_model(source, place, at_once=8):
 
 
 def save_server(image, build, place, name):
-    total = 0
-
-    def counted():
-        nonlocal total
-        for piece in image_parts(image):
-            total += len(piece)
-            yield piece
-
     print(f"saving the server {image}", flush=True)
-    place.write(f"{name}.tar.zst", counted())
-    write_listing(place, f"{name}.json", {"build": build, "image": image, "bytes": total})
+    sizes, rest = {}, io.BytesIO()
+
+    def save(path, content):
+        def counted():
+            for piece in compressed(content):
+                sizes[path] += len(piece)
+                yield piece
+
+        sizes[path] = 0
+        place.write(path, counted())
+
+    with subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE) as made:
+        with (
+            tarfile.open(fileobj=made.stdout, mode="r|") as tar,
+            tarfile.open(fileobj=rest, mode="w", format=tarfile.GNU_FORMAT) as others,
+        ):
+            for member in tar:
+                if member.size <= SMALL:
+                    others.addfile(member, tar.extractfile(member) if member.isfile() else None)
+                    continue
+                path = f"layers/{member.name.rpartition('/')[2]}.tar.zst"
+                if size := place.size(path):
+                    sizes[path] = size
+                    print("a layer is there already", flush=True)
+                else:
+                    save(path, layer(tar, member))
+                    print(f"saved a layer: {sizes[path] / 1e9:.1f} GB", flush=True)
+        while made.stdout.read(PART):  # Docker's file has an empty end
+            pass
+    if made.returncode:
+        raise OSError(f"couldn't save the image {image}")
+    save(f"{name}.tar.zst", [rest.getvalue()])  # last, because it has the end of the file
+    total = sum(sizes.values())
+    write_listing(place, f"{name}.json", {"build": build, "image": image, "bytes": total, "parts": [*sizes]})
     print(f"saved the server {image}: {total / 1e9:.1f} GB", flush=True)
 
 
