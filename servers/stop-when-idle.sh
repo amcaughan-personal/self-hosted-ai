@@ -13,6 +13,10 @@ doing() { # bytes received, blocks read and written, and hundredths of a second 
   awk '/^cpu / { printf "%.0f\n", $2 + $3 + $4 }' "$root/proc/stat"
 }
 
+# In a container, that's not where to look (pod-boot.sh).
+# shellcheck source=/dev/null
+[ -z "${DOING:-}" ] || . "$DOING"
+
 say() { # what `ai start` shows while it waits
   [ -e "$root/opt/started" ] || echo "stage: $*" >>"${CONSOLE:-/dev/console}"
 }

@@ -10,9 +10,10 @@ from connect.catalog import Connection, api_key, served
 from connect.ec2 import Ec2
 from connect.options import usual
 from connect.place import Place
+from connect.runpod import Runpod
 
-# By the name of the backend each starts. Free first.
-PLACES: dict[str, Place] = {"local": local, "ec2": Ec2()}
+# By the name of the backend each starts. The first that can run a model is used, unless you say.
+PLACES: dict[str, Place] = {"local": local, "ec2": Ec2(), "runpod": Runpod()}
 
 
 def places(catalog: dict[str, Any], model: str) -> dict[str, str]:

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 
-def _folder() -> Path:
+def folder() -> Path:
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "self-hosted-ai"
 
 
@@ -103,5 +103,5 @@ class Background:
         self._path("json").unlink(missing_ok=True)
 
     def _path(self, kind: str) -> Path:
-        _folder().mkdir(parents=True, exist_ok=True)
-        return _folder() / f"{self.name}.{kind}"
+        folder().mkdir(parents=True, exist_ok=True)
+        return folder() / f"{self.name}.{kind}"

@@ -9,17 +9,14 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
-import tempfile
-import threading
 import time
-from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from connect.rented import DELETED, Machine, NothingRented, Rented, RentError, Size
+from connect.rented import Machine, NothingRented, Rented, RentError, Size
+from connect.tunnel import Tunnel
 
 SERVERS = Path(__file__).parents[3] / "servers"
 REGION = "us-east-2"
@@ -113,7 +110,10 @@ class Ec2(Rented):
         set_timer(machine.id, deadline)
 
     def connect(self, machine: Machine, port: int) -> Tunnel:
-        return Tunnel(machine, port, self.machines)
+        command = ["aws", "ssm", "start-session", "--target", machine.id]
+        command += ["--document-name", "AWS-StartPortForwardingSession", "--parameters"]
+        command += [f"portNumber=8000,localPortNumber={port}", "--region", REGION]
+        return Tunnel(machine, self.machines, lambda: command)
 
     def stage(self, machine: Machine) -> str:
         """From AWS's copy of its console, which works without the tunnel."""
@@ -208,96 +208,3 @@ def _boot_script(model: str, serving: str) -> str:
     for name, content in files.items():
         lines += [f"cat >/opt/{name} <<'END_OF_FILE'", content, "END_OF_FILE"]
     return "\n".join([*lines, (SERVERS / "ec2-boot.sh").read_text()])
-
-
-class Tunnel:
-    """Makes the machine's port 8000 a port here, reopening it as needed: sessions close after a
-    while without traffic, and can't open until the machine has started."""
-
-    def __init__(self, machine: Machine, port: int, machines: Callable[[], list[Machine]]) -> None:
-        self.machine = machine
-        self.port = port
-        self.machines = machines
-        self.ended = ""
-        self._closing = threading.Event()
-        self._session: subprocess.Popen[bytes] | None = None
-        self._lock = threading.Lock()
-        self._thread = threading.Thread(target=self._keep_open, daemon=True)
-        self._thread.start()
-
-    def close(self) -> None:
-        with self._lock:  # so that no session starts after this
-            self._closing.set()
-            self._stop_session()
-        self._thread.join(timeout=3)
-
-    def _keep_open(self) -> None:
-        while not self._closing.is_set():
-            self._open_once()
-            if self._closing.wait(0):
-                return
-            try:
-                deleted = self._is_deleted()
-            except RentError as error:
-                self.ended = f"lost touch with AWS: {error}"
-                return
-            if deleted:
-                self.ended = DELETED
-                return
-
-    def _is_listed(self) -> bool:
-        return self.machine.id in (machine.id for machine in self.machines())
-
-    def _is_deleted(self) -> bool:
-        """AWS's list can miss a running machine for a moment, so it takes a few looks to be sure."""
-        for _ in range(4):
-            time.sleep(5)
-            if self._is_listed():
-                return False
-        return True
-
-    def _open_once(self) -> None:
-        ports = f"portNumber=8000,localPortNumber={self.port}"
-        command = ["aws", "ssm", "start-session", "--target", self.machine.id]
-        command += ["--document-name", "AWS-StartPortForwardingSession", "--parameters", ports]
-        with tempfile.TemporaryFile() as log:
-            with self._lock:
-                if self._closing.is_set():
-                    return
-                # Its own process group, so that stopping it also stops the plugin, which does the work.
-                self._session = session = subprocess.Popen(
-                    command,
-                    env=_environment(),
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-            # One opened too early can hang without an error, so each gets 20 seconds to open.
-            opened = False
-            for _ in range(20):
-                time.sleep(1)
-                opened = b"Waiting for connections" in os.pread(log.fileno(), 100_000, 0)
-                if opened or session.poll() is not None:
-                    break
-            if opened:
-                self._watch(session)
-            else:
-                self._stop_session()
-            session.wait()
-
-    def _watch(self, session: subprocess.Popen[bytes]) -> None:
-        """Until it ends. It doesn't notice when the machine is deleted, so ask AWS every minute."""
-        seconds = 0
-        while session.poll() is None:
-            time.sleep(1)
-            seconds += 1
-            if seconds % 60 == 0:
-                with contextlib.suppress(RentError):  # the tunnel can still be working
-                    if not self._is_listed() and self._is_deleted():
-                        self._stop_session()
-                        return
-
-    def _stop_session(self) -> None:
-        if self._session and self._session.poll() is None:
-            os.killpg(self._session.pid, signal.SIGTERM)
