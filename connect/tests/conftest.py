@@ -14,6 +14,7 @@ def nothing_is_running(monkeypatch, tmp_path):
 
     monkeypatch.setenv("HOME", str(tmp_path / "home"))  # nor what this user has made
     monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.delenv("RUNPOD_API_KEY", raising=False)
 
     def refuse(*_, **__):
         raise RentError("a test asked the real AWS")

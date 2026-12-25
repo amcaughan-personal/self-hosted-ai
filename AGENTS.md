@@ -13,14 +13,14 @@ Everything goes through one idea, a **connection** (`connect/src/connect/catalog
 API, a key, and the model's name there. Some words mean one thing here:
 
 - **model**: a folder in `models/`. **backend**: a URL that has models, in `config.toml`.
-- **place**: a backend that `ai` can also start a model in (`local`, `ec2`). **storage**: where copies are kept.
+- **place**: a backend that `ai` can also start a model in (`local`, `ec2`, `runpod`). **storage**: where copies are kept.
 
 | To change or add | Look at |
 |---|---|
 | A model | `models/README.md`, and the folder of a similar model. Usually no code |
 | A model that vLLM can't run | the same, plus `servers/custom.py`. Example: `models/ace-step-1.5` |
 | A company's API | `config.toml`. No code |
-| A place that rents machines | `rented.py` (what they share: deadlines, costs, the connection), `ec2.py` (an example), a line in `where.py`, a backend in `config.toml` |
+| A place that rents machines | `rented.py` (what they share: deadlines, costs, the connection), `ec2.py` and `runpod.py` (examples), `tunnel.py` (keeps the connection open), a line in `where.py`, a backend in `config.toml` |
 | Any other place | `place.py` (what each has to do), `local.py` (an example), `where.py`, `config.toml` |
 | Starting and stopping, and asking before paying | `control.py`. It's the only file that does, for every place |
 | What stays connected in the background | `background.py` |
@@ -35,7 +35,7 @@ API, a key, and the model's name there. Some words mean one thing here:
 | Training LoRAs | `training.py`, `[train]` in `model.toml`. No code for most models. The server they share: `servers/train` |
 | How LoRAs work | `lora.py`, `servers/incoming.py` (how a server takes files), and `loras` under `[run]` in `model.toml` |
 | Backups, and other places that a LoRA can be | `[storage.…]` and `[backup]` in `config.toml`, `storage.py`, `saver.py`, `servers/save.py`, `servers/storage.sh` |
-| What a rented machine does | `servers/ec2-boot.sh`, then `servers/gpu.sh`. `servers/stop-when-idle.sh` deletes it when it isn't used |
+| What a rented machine does | `servers/ec2-boot.sh`, then `servers/gpu.sh`. In a container, such as Runpod's: `servers/pod-boot.sh`, and `as_script` in `runpod.py`. `servers/stop-when-idle.sh` deletes it when it isn't used |
 | What it's rented with | `infra/terragrunt/modules/gpu-machine` |
 | Tasks, and the small agent | `tasks/`, `runner/` |
 
@@ -74,6 +74,8 @@ runs the code in the folder that it was installed from.
 
 ## Surprising things
 
+- **On Runpod there's no Docker**, so `as_script` in `runpod.py` does what a `Dockerfile` says. One that uses anything new,
+  such as `ADD`, fails `tests/test_runpod.py` until that knows it.
 - **AWS takes only 16 KB** for everything a machine starts with, and that includes the scripts in `servers/` and the
   model's folder. `tests/test_serving.py` checks each model.
 - **The scripts in `servers/` share variables**: `gpu.sh` and `container.sh` source `storage.sh`, so a new name in one can

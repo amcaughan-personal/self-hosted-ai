@@ -79,7 +79,7 @@ one is also deleted after 30 minutes without use, or at its deadline.
 
   ai status        what's running, what it has cost, and its address
   ai stop          stop it, and delete its machine
-  ai ec2           a rented machine: give it longer, or open a shell on it
+  ai ec2           a rented machine: give it longer, or open a shell on it. The same: ai runpod
 """
 
 SHARED = """\

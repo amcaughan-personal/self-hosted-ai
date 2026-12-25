@@ -73,6 +73,43 @@ Nothing on the machine is kept, so each one starts by fetching the model and its
 `servers/gpu.sh` is the part that serves the model, and knows nothing about AWS. On a machine with
 its own NVIDIA GPU, `ai start --on local` runs it.
 
+## Rent from Runpod instead
+
+[Runpod](https://www.runpod.io) rents GPUs too, so there's a choice if AWS has none free or won't let you have one.
+It needs credit in your account (enough for an hour, or it refuses), and a key:
+
+1. Make a key at [console.runpod.io/user/credentials](https://console.runpod.io/user/credentials) that can read
+   and write pods, and nothing else.
+2. Put it in `~/.runpod/config.toml`, where Runpod's own command keeps it too: `apikey = "..."`. Then
+   `chmod 600 ~/.runpod/config.toml`. Or set `$RUNPOD_API_KEY`.
+
+```bash
+ai start qwen3.8-27b --on runpod
+```
+
+Everything else is the same: it asks first, `ai stop` deletes it, and so do 30 minutes without use, or its deadline.
+`ai runpod` is what `ai ec2` is for AWS.
+
+| Models that need | GPU | About |
+|---|---|---|
+| 24 GB | L4 | $0.72 an hour |
+| 48 GB | L40S, or RTX 6000 Ada if there's none | $1.12 an hour |
+
+That's their price in December 2026, with 3 cents for the disk. If they ask for more, `ai` deletes it and says so.
+
+Fetching the server took 7 of the 13 minutes that `qwen4-35b` needed to start there, and Runpod charges for that too.
+So far only that model has been tried on Runpod for real.
+
+What's different:
+
+- **It's a container, not a whole machine**, so `servers/pod-boot.sh` starts the image that the model's `Dockerfile`
+  begins with, and does the rest of what that says. A model whose `Dockerfile` needs more than that can't run there.
+- **It doesn't use your [copies](backups.md).** It has no keys to them, so it needs the model and the image to still be
+  published.
+- **The deadline** is Runpod's `stopAt`. It stops the container, which then costs nothing and has nothing on it. The
+  next `ai start` there removes what's left.
+- **The connection** is SSH, with a key that `ai` makes for this. Only SSH's port is open.
+
 ## This computer
 
 ```bash

@@ -39,9 +39,10 @@ docs/          how to use it, a page for each topic
 AGENTS.md      for an agent that changes this repo: where to look, the rules, and what's surprising
 connect/       the `ai` command: makes the connection, starts the agent
 runner/        the `run-task` agent, and the image. Knows nothing about where models run
-servers/       what starts a model's server: gpu.sh, on a rented machine or this one, and
-               ollama.sh and container.sh, on this one without a GPU. storage.sh finds saved copies, and
-               save.py makes them. custom.py is the shared half of the servers that we write ourselves
+servers/       what starts a model's server: gpu.sh, on a rented machine or this one, pod-boot.sh, in a
+               rented container (Runpod), and ollama.sh and container.sh, on this one without a
+               GPU. storage.sh finds saved copies, and save.py makes them. custom.py is the shared half of
+               the servers that we write ourselves
 tasks/         tasks, with what they should produce, for the runner and the drill
 infra/         Terragrunt. live/registry/runner: the image's registry. live/ec2: what a rented GPU
                machine starts from (its settings and roles; `ai start` makes the machine itself).
@@ -55,9 +56,9 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 
 1. **Switch by flag.** Done: OpenCode and the runner, on Bedrock, this computer and a GPU.
 2. **Prove it.** Done: `ai drill`. Still to come: tasks taken from real work.
-3. **A rented GPU.** Done: `ai start`, for text, pictures, speech, music and video. `ai` offers to rent one when it's
-   needed. Still to come: one command that tests a new model, bigger models on bigger
-   machines, and a second company to rent from (RunPod).
+3. **A rented GPU.** Done: `ai start`, for text, pictures, speech, music and video, from AWS or Runpod. `ai` offers to
+   rent one when it's needed. Still to come: one command that tests a new model, and bigger models on bigger
+   machines.
 4. **AI workflows on EKS** (*eks-platform*). Tasks as Jobs on the cluster: first on
    Bedrock, then with a model server beside the task in the same pod, on a GPU node that exists
    only while it runs.
