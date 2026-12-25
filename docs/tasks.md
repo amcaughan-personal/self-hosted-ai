@@ -72,7 +72,6 @@ docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOK
 ```
 
 Starting AI workflows on the [eks-platform](https://github.com/amcaughan-personal/eks-platform)
-cluster (schedules, buckets, roles, GPU nodes) is a separate layer that uses this image, and
-belongs in [ai-workflows](https://github.com/amcaughan-personal/ai-workflows). Nothing here depends
-on Kubernetes. A role that uses Bedrock this way needs `bedrock:CallWithBearerToken` as well as
+cluster (schedules, buckets, roles, GPU nodes) would be a separate layer that uses this image,
+and isn't built. Nothing here depends on Kubernetes. A role that uses Bedrock this way needs `bedrock:CallWithBearerToken` as well as
 permission to invoke the models.

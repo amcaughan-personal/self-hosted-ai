@@ -58,7 +58,7 @@ Infrastructure changes get a plan comment on pull requests and apply from main a
 3. **A rented GPU.** Done: `ai start`, for text, pictures, speech, music and video. `ai` offers to rent one when it's
    needed. Still to come: one command that tests a new model, bigger models on bigger
    machines, and a second company to rent from (RunPod).
-4. **AI workflows on EKS** (*ai-workflows, eks-platform*). Tasks as Jobs on the cluster: first on
+4. **AI workflows on EKS** (*eks-platform*). Tasks as Jobs on the cluster: first on
    Bedrock, then with a model server beside the task in the same pod, on a GPU node that exists
    only while it runs.
 
