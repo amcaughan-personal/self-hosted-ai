@@ -4,6 +4,7 @@ agreed. The start script itself (servers/pod-boot.sh) needs a real container."""
 import base64
 import io
 import json
+import signal
 import subprocess
 import tarfile
 import threading
@@ -91,7 +92,11 @@ def api(monkeypatch):
 def rent(api, monkeypatch):
     place = runpod.Runpod()
     monkeypatch.setattr(place, "_attach", lambda *_: None)
-    return lambda model=MODEL, **more: place.begin(CATALOG, model, **more)
+    # Renting changes what these do, and here that's for every test after this, and what those start.
+    before = {each: signal.getsignal(each) for each in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)}
+    yield lambda model=MODEL, **more: place.begin(CATALOG, model, **more)
+    for each, handler in before.items():
+        signal.signal(each, handler)
 
 
 def hours_left(pod):
